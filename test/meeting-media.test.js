@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+test('meeting starts with mic and camera off before showing controls, without requesting media', async () => {
+  const html = await readFile(path.join(projectRoot, 'meeting.html'), 'utf8');
+  const connectAt = html.indexOf('await room.connect(data.serverUrl, data.token)');
+  const microphoneOffAt = html.indexOf('await room.localParticipant.setMicrophoneEnabled(false)');
+  const cameraOffAt = html.indexOf('await room.localParticipant.setCameraEnabled(false)');
+  const showControlsAt = html.indexOf('controls.hidden = false', cameraOffAt);
+
+  assert.match(html, /id="micButton"[^>]*data-enabled="false"[^>]*aria-pressed="false"/);
+  assert.match(html, /id="cameraButton"[^>]*data-enabled="false"[^>]*aria-pressed="false"/);
+  assert.ok(connectAt >= 0 && microphoneOffAt > connectAt && cameraOffAt > microphoneOffAt && showControlsAt > cameraOffAt);
+  assert.doesNotMatch(html, /createLocalTracks|getUserMedia\s*\(/);
+  assert.doesNotMatch(html, /setMicrophoneEnabled\(true\)|setCameraEnabled\(true\)/);
+  assert.match(html, /micButton\.addEventListener\('click', \(\) => toggleLocalMedia\('microphone', micButton\)\)/);
+  assert.match(html, /cameraButton\.addEventListener\('click', \(\) => toggleLocalMedia\('camera', cameraButton\)\)/);
+});
+
+test('spotlight controls are created only for a joined Umukomite spotlighting a remote participant', async () => {
+  const html = await readFile(path.join(projectRoot, 'meeting.html'), 'utf8');
+  assert.match(html, /joinedAsUmukomite = requestedRole === 'umukomite'/);
+  assert.match(html, /if \(!joinedAsUmukomite \|\| !getManagerSessionToken\(\) \|\| !isInRoom \|\| !room \|\| !featuredIdentity \|\| featuredIdentity === room\.localParticipant\.identity\) return;/);
+  assert.match(html, /const participant = room\.remoteParticipants\.get\(featuredIdentity\)/);
+  assert.match(html, /addAction\('Mute Mic', 'mute_mic'\)/);
+  assert.match(html, /addAction\('Camera Off', 'mute_camera'\)/);
+  assert.match(html, /addAction\('Remove', 'remove', !canSpotlightRemoveParticipant\(participant\)\)/);
+  assert.match(html, /window\.confirm\(`Remove \$\{displayName\} from the live meeting\?`\)/);
+  assert.match(html, /JSON\.stringify\(\{ action, identity: participant\.identity, sessionToken: managerSessionToken \}\)/);
+  assert.doesNotMatch(html, /permanentBan/);
+
+  const managerPage = await readFile(path.join(projectRoot, 'umukomite.html'), 'utf8');
+  assert.match(managerPage, /window\.confirm\(`Remove \$\{displayName\} from the live meeting\?`\)/);
+  assert.match(managerPage, /moderateMeeting\("remove", participant\.identity\)/);
+});
+
+test('meeting control state follows local publication mute state and announces moderator mutes', async () => {
+  const html = await readFile(path.join(projectRoot, 'meeting.html'), 'utf8');
+  assert.match(html, /publication\.isMuted !== true/);
+  assert.match(html, /RoomEvent\.TrackMuted, \(publication, participant\) => handleLocalTrackMute\(publication, participant, true\)/);
+  assert.match(html, /RoomEvent\.TrackUnmuted, \(publication, participant\) => handleLocalTrackMute\(publication, participant, false\)/);
+  assert.match(html, /Your microphone was muted by a moderator\./);
+  assert.match(html, /Your camera was turned off by a moderator\./);
+  assert.match(html, /button\.setAttribute\('aria-pressed', String\(enabled\)\)/);
+  assert.match(html, /localMediaMutationInProgress\.has\(kind\)/);
+});
+
+test('both meeting consoles show mic and camera status with remote moderation controls', async () => {
+  const [developer, manager] = await Promise.all([
+    readFile(path.join(projectRoot, 'dev-secret.html'), 'utf8'),
+    readFile(path.join(projectRoot, 'umukomite.html'), 'utf8')
+  ]);
+  for (const html of [developer, manager]) {
+    assert.match(html, /microphoneStatus/);
+    assert.match(html, /cameraStatus/);
+    assert.match(html, /Mute Mic/);
+    assert.match(html, /Camera Off/);
+    assert.match(html, /mute_mic/);
+    assert.match(html, /mute_camera/);
+    assert.match(html, /refreshMeetingParticipants\(\)/);
+  }
+  assert.match(developer, /This developer console only runs on localhost or 127\.0\.0\.1/);
+  assert.match(developer, /X-DTM-Local-Developer/);
+  assert.match(manager, /sessionToken: managerSessionToken/);
+  assert.match(manager, /dtmManagerSessionRejected/);
+  assert.match(developer, /Kick & ban device/);
+  assert.match(manager, /setMeetingLeader\(participant/);
+});

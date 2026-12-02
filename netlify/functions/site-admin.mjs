@@ -178,6 +178,32 @@ async function handleSiteAdminRequest(request) {
       if (!removed?.length) return json({ error: 'Archived item was not removed.' }, 404);
       return json({ ok: true });
     }
+    if (action === 'developer-deleted-meeting-chat-archive') {
+      const query = new URLSearchParams({
+        select: 'id,original_message_id,room_name,sender_name,sender_role,device_id,message,original_created_at,deleted_by,deleted_at',
+        order: 'deleted_at.desc',
+        limit: '1000'
+      });
+      const items = await db(cfg, 'deleted_meeting_chat_archive', query.toString());
+      return json({ items: Array.isArray(items) ? items : [] });
+    }
+    if (action === 'developer-delete-archived-meeting-chat') {
+      const archiveId = cleanString(body.archiveId, 36);
+      if (!/^[0-9a-f-]{36}$/i.test(archiveId)) return json({ error: 'Invalid archived chat message.' }, 400);
+      const removed = await db(cfg, 'deleted_meeting_chat_archive', `id=eq.${archiveId}&select=id`, {
+        method: 'DELETE',
+        headers: { Prefer: 'return=representation' }
+      });
+      if (!removed?.length) return json({ error: 'Archived chat message was not found.' }, 404);
+      return json({ ok: true });
+    }
+    if (action === 'developer-delete-all-archived-meeting-chat') {
+      await db(cfg, 'deleted_meeting_chat_archive', 'id=not.is.null', {
+        method: 'DELETE',
+        headers: { Prefer: 'return=minimal' }
+      });
+      return json({ ok: true });
+    }
     if (action === 'developer-ledger') {
       const [events,payments,requests] = await Promise.all([
         db(cfg,'contribution_events','select=id,title,description,start_date,end_date,treasurer_name,treasurer_phone,treasurer_photo_url,target_amount,active,created_at&order=created_at.desc&limit=500'),

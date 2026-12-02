@@ -1,7 +1,12 @@
 import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 
-const protectedFiles = ['dev-secret.html', '.env'];
+const protectedFiles = [
+  'dev-secret.html',
+  '.env',
+  'downloads/Drama Team family.apk',
+  'downloads/Drama-Team-Setup.exe'
+];
 for (const file of protectedFiles) {
   const result = spawnSync('git', ['ls-files', '--error-unmatch', '--', file], { encoding: 'utf8' });
   if (result.status === 0) {

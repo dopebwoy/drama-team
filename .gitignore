@@ -10,3 +10,5 @@ dev-secret.html
 !.env.example
 
 Drama Team-win32-x64/
+downloads/*.apk
+downloads/*.exe

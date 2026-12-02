@@ -57,7 +57,8 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
-  if (url.origin !== self.location.origin || isFunctionRequest(url)) return;
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname === '/.netlify/functions/app-download' || isFunctionRequest(url)) return;
   if (/^\/downloads\/.*\.(?:apk|exe)$/i.test(url.pathname)) return;
 
   if (event.request.mode === 'navigate') {

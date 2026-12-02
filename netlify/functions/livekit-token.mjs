@@ -97,7 +97,7 @@ async function handleLivekitTokenRequest(request) {
       canSubscribe: true
     });
     const token = await accessToken.toJwt();
-    return json({ token, serverUrl: config.serverUrl, roomName: config.roomName });
+    return json({ token, serverUrl: config.serverUrl, roomName: config.roomName, role });
   } catch (error) {
     console.error('LiveKit token creation failed:', error);
     return json({ error: 'The server could not create a LiveKit room token. Check the server-side API credentials.' }, 500);

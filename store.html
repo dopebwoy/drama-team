@@ -9,6 +9,7 @@
     <meta name="apple-mobile-web-app-title" content="Drama Team">
     <link rel="apple-touch-icon" href="/photos/apple-touch-icon.png">
     <script src="/pwa.js" defer></script>
+    <script src="/meeting-float.js" defer></script>
     <script src="/guard.js" defer></script>
     <title>Drama Team Family Gallery | ES Rugabano</title>
     <meta name="description" content="Browse Drama Team Family photos and videos from performances, gatherings and memories at ES Rugabano in Rwanda.">
@@ -214,6 +215,7 @@
             padding: 6px 12px;
             cursor: pointer;
             font-weight: 700;
+            text-decoration: none;
         }
 
         .input-button.disabled {
@@ -726,7 +728,7 @@
 
             <div id="secondaryTools">
                 <div class="tool">
-                    <button type="button" class="input-button" id="start-meeting-button" title="Start live meeting for drama team family">Start Meeting</button>
+                    <a class="input-button" id="start-meeting-button" href="meeting.html" aria-label="Start the live meeting" title="Start the live meeting">Start Meeting</a>
                 </div>
 
                 <div class="tool" id="thumbnailBackfillTool" hidden>
@@ -785,6 +787,41 @@
         document.addEventListener('DOMContentLoaded', () => {
 
         const managerSessionToken = window.dtmManagerSessionToken?.() || localStorage.getItem("dtm_manager_session") || sessionStorage.getItem("dtm_manager_session");
+        const startMeetingButton = document.getElementById("start-meeting-button");
+        let checkingMeetingStatus = false;
+        function setMeetingButtonState(ongoing) {
+            if (!startMeetingButton) return;
+            const label = ongoing ? "Join Meeting" : "Start Meeting";
+            const accessibleLabel = ongoing ? "Join the live meeting" : "Start the live meeting";
+            startMeetingButton.textContent = label;
+            startMeetingButton.setAttribute("aria-label", accessibleLabel);
+            startMeetingButton.title = accessibleLabel;
+        }
+        async function refreshMeetingButtonStatus() {
+            if (!startMeetingButton || checkingMeetingStatus) return;
+            checkingMeetingStatus = true;
+            try {
+                const response = await fetch("/.netlify/functions/livekit-status", {
+                    headers: { Accept: "application/json" },
+                    cache: "no-store"
+                });
+                if (!response.ok) return;
+                const status = await response.json();
+                const participantCount = Number(status.participantCount) || 0;
+                setMeetingButtonState(status.active === true || status.ongoing === true || participantCount > 0);
+            } catch {
+                // Keep the default or last known label; the meeting button remains available.
+            } finally {
+                checkingMeetingStatus = false;
+            }
+        }
+        refreshMeetingButtonStatus();
+        window.setInterval(() => {
+            if (!document.hidden) refreshMeetingButtonStatus();
+        }, 30000);
+        document.addEventListener("visibilitychange", () => {
+            if (!document.hidden) refreshMeetingButtonStatus();
+        });
         function clearManagerSession() {
             if (window.dtmClearManagerSession) {
                 window.dtmClearManagerSession();
@@ -815,7 +852,6 @@
             if (photosStatus) photosStatus.textContent = "The gallery service could not load. Please try again shortly.";
             if (videosStatus) videosStatus.textContent = "The gallery service could not load. Please try again shortly.";
             document.querySelectorAll("#tools button:not(#start-meeting-button), #tools select").forEach(control => { control.disabled = true; });
-            document.getElementById("start-meeting-button")?.addEventListener("click", () => { window.location.href = "meeting.html"; });
             document.getElementById("logout-button")?.addEventListener("click", () => {
                 localStorage.removeItem("active");
                 localStorage.removeItem("status");
@@ -830,7 +866,6 @@
         const videoUploadStatus = document.getElementById("videoUploadStatus");
         const videoProgress = document.getElementById("videoProgress");
         const videoProgressText = document.getElementById("videoProgressText");
-        const startMeetingButton = document.getElementById("start-meeting-button");
         const thumbnailBackfillTool = document.getElementById("thumbnailBackfillTool");
         const thumbnailBackfillButton = document.getElementById("thumbnailBackfillButton");
         const thumbnailBackfillStatus = document.getElementById("thumbnailBackfillStatus");
@@ -868,8 +903,6 @@
         let currentStoragePath = "";
         let currentFileName = "";
 
-        const MEETING_URL = "meeting.html";
-
         function showMessage(message, type = "") {
             let box = document.getElementById("statusMessage");
             if (!box) {
@@ -885,12 +918,6 @@
                 type === "success" ? "#216e39" : "#222";
             clearTimeout(showMessage.timer);
             showMessage.timer = setTimeout(() => box.remove(), 5000);
-        }
-
-        if (startMeetingButton) {
-            startMeetingButton.addEventListener("click", () => {
-                window.location.href = MEETING_URL;
-            });
         }
 
         function switchMedia(mediaType) {

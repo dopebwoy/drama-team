@@ -1,4 +1,4 @@
-import { RoomServiceClient } from 'livekit-server-sdk';
+import { RoomServiceClient, TrackSource, TrackType } from 'livekit-server-sdk';
 import { config as getSupabaseConfig, db } from '../contributions-api.mjs';
 import { verifyManagerSession } from '../manager-session.mjs';
 import { canManagerRemoveParticipant, participantRole } from '../moderation-policy.mjs';
@@ -25,6 +25,7 @@ async function handleLivekitModerateRequest(request) {
   try { body = await request.json(); }
   catch { return json({ error: 'Request body must be valid JSON.' }, 400); }
 
+  const mediaAction = normalizeMediaAction(body.action);
   const localDeveloper = isLocalDeveloperRequest(request);
   if (!localDeveloper || body.action === 'set-leader') {
     let managerSession;
@@ -70,12 +71,21 @@ async function handleLivekitModerateRequest(request) {
         name: participant.name || participant.identity,
         role,
         isMeetingLeader: leaderIdentities.has(participant.identity),
+        ...participantMediaStatus(participant),
         canRemove: localDeveloper || canManagerRemoveParticipant(participant),
         ...(localDeveloper && participantDeviceId(participant) ? { deviceId: participantDeviceId(participant) } : {})
       };
     });
 
     if (body.action === 'list') return json({ participants: visibleParticipants, leaders });
+    if (mediaAction) {
+      if (typeof body.identity !== 'string' || !body.identity.trim()) {
+        return json({ error: 'Choose a participant to mute.' }, 400);
+      }
+      const target = participants.find(participant => participant.identity === body.identity);
+      if (!target) return json({ error: 'That participant is no longer in the meeting.' }, 404);
+      return await muteParticipantMedia(livekit, config.roomName, target, mediaAction);
+    }
     if (body.action !== 'remove' || typeof body.identity !== 'string') {
       return json({ error: 'Choose a participant to remove.' }, 400);
     }
@@ -123,6 +133,57 @@ async function handleLivekitModerateRequest(request) {
     console.error('Live meeting moderation failed:', error.message);
     return json({ error: 'Could not manage the meeting. Check LiveKit and Supabase server settings.' }, 503);
   }
+}
+
+function normalizeMediaAction(action) {
+  if (action === 'mute_mic' || action === 'mute_audio') return 'microphone';
+  if (action === 'mute_camera' || action === 'disable_video') return 'camera';
+  return null;
+}
+
+function mediaTracks(participant, mediaKind) {
+  const tracks = Array.isArray(participant?.tracks) ? participant.tracks : [];
+  if (mediaKind === 'microphone') {
+    return tracks.filter(track => track?.type === TrackType.AUDIO && track.source === TrackSource.MICROPHONE);
+  }
+  return tracks.filter(track => track?.type === TrackType.VIDEO && track.source === TrackSource.CAMERA);
+}
+
+function participantMediaStatus(participant) {
+  const microphones = mediaTracks(participant, 'microphone');
+  const cameras = mediaTracks(participant, 'camera');
+  return {
+    hasMicrophoneTrack: microphones.length > 0,
+    microphoneStatus: microphones.length ? (microphones.some(track => track.muted !== true) ? 'on' : 'muted') : 'off',
+    hasCameraTrack: cameras.length > 0,
+    cameraStatus: cameras.length ? (cameras.some(track => track.muted !== true) ? 'on' : 'off') : 'off'
+  };
+}
+
+async function muteParticipantMedia(livekit, roomName, participant, mediaKind) {
+  const tracks = mediaTracks(participant, mediaKind);
+  const activeTracks = tracks.filter(track => track.muted !== true);
+  const label = mediaKind === 'microphone' ? 'microphone' : 'camera';
+  if (!activeTracks.length) {
+    const alreadyMuted = tracks.length > 0;
+    const message = alreadyMuted
+      ? `${participant.name || 'The participant'}'s ${label} is already ${mediaKind === 'microphone' ? 'muted' : 'off'}.`
+      : `${participant.name || 'The participant'} has no active ${label} track to mute.`;
+    return json({ ok: true, status: alreadyMuted ? 'already-muted' : 'no-active-track', mutedTrackCount: 0, message });
+  }
+
+  if (activeTracks.some(track => typeof track.sid !== 'string' || !track.sid)) {
+    return json({ error: `The participant's ${label} track has no LiveKit SID.` }, 409);
+  }
+  for (const track of activeTracks) {
+    await livekit.mutePublishedTrack(roomName, participant.identity, track.sid, true);
+  }
+  return json({
+    ok: true,
+    status: 'muted',
+    mutedTrackCount: activeTracks.length,
+    message: `${participant.name || 'The participant'}'s ${label} was muted.`
+  });
 }
 
 function parseRoomMetadata(rawMetadata) {

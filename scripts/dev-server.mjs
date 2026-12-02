@@ -51,7 +51,7 @@ async function serveFunction(request, response, handler) {
 const server = createServer(async (request, response) => {
   try {
     const pathname = new URL(request.url, 'http://localhost').pathname;
-    const functionMatch = pathname.match(/^\/.netlify\/functions\/(contact-submit|contact-messages|gallery-media-delete|livekit-token|livekit-status|livekit-moderate|manager-login|push-config|push-subscribe|push-unsubscribe|contributions|site-admin)$/);
+    const functionMatch = pathname.match(/^\/.netlify\/functions\/(app-download|contact-submit|contact-messages|gallery-media-delete|livekit-token|livekit-status|livekit-moderate|manager-login|push-config|push-subscribe|push-unsubscribe|contributions|site-admin)$/);
     if (functionMatch) {
       const functionModule = functionMatch[1] === 'livekit-token'
         ? { default: tokenHandler }

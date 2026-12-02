@@ -35,8 +35,8 @@ function refreshInstallButtons() {
 }
 
 const INSTALLERS = {
-  android: { href: '/downloads/Drama%20Team%20family.apk', filename: 'Drama Team family.apk' },
-  windows: { href: '/downloads/Drama-Team-Setup.exe', filename: 'Drama-Team-Setup.exe' }
+  android: { href: '/.netlify/functions/app-download?platform=android', filename: 'Drama Team family.apk' },
+  windows: { href: '/.netlify/functions/app-download?platform=windows', filename: 'Drama-Team-Setup.exe' }
 };
 
 function getInstallPlatform() {
@@ -178,40 +178,11 @@ function installApp() {
   if (isIOS) return showInstallGuide();
 
   if (isAndroid) {
-    if (deferredInstallPrompt) {
-      const prompt = runDeferredInstallPrompt();
-      showInstallModal({
-        title: 'Install on Android',
-        message: 'The browser install prompt is opening. You can also download the Android APK directly.',
-        actions: [{
-          label: 'Download Android APK directly',
-          href: INSTALLERS.android.href,
-          download: INSTALLERS.android.filename,
-          secondary: true
-        }]
-      });
-      return prompt;
-    }
-
     triggerInstallerDownload(INSTALLERS.android);
-    return showInstallModal({
-      title: 'Android APK download started',
-      message: 'Your Android installer download has started. If Android prompts you, allow this browser to install apps, then open the downloaded APK.',
-      steps: ['Open the downloaded “Drama Team family.apk” file to install the app.'],
-      actions: [{
-        label: 'Download Android APK',
-        href: INSTALLERS.android.href,
-        download: INSTALLERS.android.filename
-      }]
-    });
-  }
-
-  if (isWindows) {
-    triggerInstallerDownload(INSTALLERS.windows);
     const actions = [{
-      label: 'Download Windows Installer (.exe)',
-      href: INSTALLERS.windows.href,
-      download: INSTALLERS.windows.filename
+      label: 'Download APK Again',
+      href: INSTALLERS.android.href,
+      download: INSTALLERS.android.filename
     }];
     if (deferredInstallPrompt) {
       actions.push({
@@ -224,10 +195,28 @@ function installApp() {
       });
     }
     return showInstallModal({
+      title: 'Android APK download started',
+      message: 'When the download finishes, open the APK and follow the Android installation prompts.',
+      steps: [
+        'Tap “Open” when the download finishes.',
+        'Tap “Install” to install Drama Team Family.',
+        'If Android asks, enable “Allow from this source” for your browser.'
+      ],
+      actions
+    });
+  }
+
+  if (isWindows) {
+    triggerInstallerDownload(INSTALLERS.windows);
+    return showInstallModal({
       title: 'Windows installer download started',
       message: 'Your Windows installer download has started.',
-      steps: ['Open “Drama-Team-Setup.exe” from your downloads to install the app.'],
-      actions
+      steps: ['Open “Drama-Team-Setup.exe” from your downloads and follow the setup instructions.'],
+      actions: [{
+        label: 'Download Windows Installer (.exe)',
+        href: INSTALLERS.windows.href,
+        download: INSTALLERS.windows.filename
+      }]
     });
   }
 

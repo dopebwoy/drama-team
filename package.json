@@ -10,6 +10,7 @@
     "predeploy": "node scripts/check-local-only-files.mjs",
     "build": "npm run predeploy",
     "test": "node --test",
+    "upload:installers": "node scripts/upload-installers-b2.mjs",
     "test:livekit": "node scripts/check-livekit.mjs",
     "b2:cors": "node scripts/configure-b2-cors.mjs",
     "vapid:generate": "node scripts/generate-vapid-keys.mjs",

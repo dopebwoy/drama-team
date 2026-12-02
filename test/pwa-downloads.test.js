@@ -100,42 +100,41 @@ test('Android without a native prompt starts the APK download and shows a manual
   const result = app.button.click();
   const started = app.nodes.find(node => node.tagName === 'a' && node.clicked);
   const manualLink = app.descendants(app.modal()).find(node => node.tagName === 'a');
-  assert.equal(started.href, '/downloads/Drama%20Team%20family.apk');
+  assert.equal(started.href, '/.netlify/functions/app-download?platform=android');
   assert.equal(started.download, 'Drama Team family.apk');
-  assert.equal(manualLink.textContent, 'Download Android APK');
-  assert.equal(manualLink.href, '/downloads/Drama%20Team%20family.apk');
+  assert.equal(manualLink.textContent, 'Download APK Again');
+  assert.equal(manualLink.href, '/.netlify/functions/app-download?platform=android');
   assert.equal(manualLink.download, 'Drama Team family.apk');
-  assert.match(app.modal()._message.textContent, /allow this browser to install apps/i);
+  assert.match(app.modal()._message.textContent, /download finishes/i);
+  assert.equal(app.modal()._steps.children.length, 3);
+  assert.match(app.modal()._steps.children[2].textContent, /Allow from this source/);
   assert.equal(result, app.modal());
 });
 
-test('Android with a native prompt opens it and provides a direct APK alternative in the modal', async () => {
+test('Android prioritizes APK download and offers an available browser PWA prompt secondarily', async () => {
   const app = await createInstallHarness({ userAgent: 'Mozilla/5.0 (Linux; Android 15) Chrome/140 Mobile Safari/537.36' });
   const native = nativePromptEvent();
   app.windowEvent('beforeinstallprompt', native.event);
-  const promptResult = app.button.click();
+  app.button.click();
+  assert.equal(native.prompt.calls, 0);
+  assert.ok(app.nodes.some(node => node.tagName === 'a' && node.clicked && node.href === '/.netlify/functions/app-download?platform=android'));
+  const browserInstall = app.descendants(app.modal()).find(node => node.tagName === 'button' && node.textContent === 'Install as a browser app');
+  assert.ok(browserInstall);
+  browserInstall.click();
   assert.equal(native.prompt.calls, 1);
-  const manualLink = app.descendants(app.modal()).find(node => node.tagName === 'a');
-  assert.equal(manualLink.textContent, 'Download Android APK directly');
-  assert.equal(manualLink.href, '/downloads/Drama%20Team%20family.apk');
-  assert.equal(manualLink.download, 'Drama Team family.apk');
-  await promptResult;
 });
 
-test('Windows starts the EXE download and offers a browser PWA install when available', async () => {
+test('Windows starts the EXE download and shows a manual installer link', async () => {
   const app = await createInstallHarness({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140 Safari/537.36', platform: 'Win32' });
   const native = nativePromptEvent();
   app.windowEvent('beforeinstallprompt', native.event);
   app.button.click();
   const started = app.nodes.find(node => node.tagName === 'a' && node.clicked);
   const actions = app.descendants(app.modal());
-  assert.equal(started.href, '/downloads/Drama-Team-Setup.exe');
+  assert.equal(started.href, '/.netlify/functions/app-download?platform=windows');
   assert.equal(started.download, 'Drama-Team-Setup.exe');
-  assert.ok(actions.some(node => node.tagName === 'a' && node.textContent === 'Download Windows Installer (.exe)' && node.download === 'Drama-Team-Setup.exe'));
-  const browserInstall = actions.find(node => node.tagName === 'button' && node.textContent === 'Install as a browser app');
-  assert.ok(browserInstall);
-  browserInstall.click();
-  assert.equal(native.prompt.calls, 1);
+  assert.ok(actions.some(node => node.tagName === 'a' && node.textContent === 'Download Windows Installer (.exe)' && node.href === '/.netlify/functions/app-download?platform=windows' && node.download === 'Drama-Team-Setup.exe'));
+  assert.equal(native.prompt.calls, 0);
 });
 
 test('iOS keeps the Share then Add to Home Screen guidance without starting a file download', async () => {
@@ -148,20 +147,22 @@ test('iOS keeps the Share then Add to Home Screen guidance without starting a fi
   assert.equal(app.nodes.some(node => node.tagName === 'a' && node.clicked), false);
 });
 
-test('download installers exist, are deployable, and receive attachment MIME headers', async () => {
-  const netlify = await readProjectFile('netlify.toml');
+test('installer upload mappings are correct and local binaries stay out of Git', async () => {
+  const uploadScript = await readProjectFile('scripts/upload-installers-b2.mjs');
+  const gitignore = await readProjectFile('.gitignore');
   const serviceWorker = await readProjectFile('sw.js');
   const apk = 'downloads/Drama Team family.apk';
   const exe = 'downloads/Drama-Team-Setup.exe';
-  assert.ok((await stat(path.join(projectRoot, apk))).size > 0);
-  assert.ok((await stat(path.join(projectRoot, exe))).size > 0);
+  assert.ok((await stat(path.join(projectRoot, 'downloads/.gitkeep'))).isFile());
+  assert.match(uploadScript, /filename: 'Drama Team family\.apk'[\s\S]*?key: 'installers\/Drama Team family\.apk'[\s\S]*?application\/vnd\.android\.package-archive/);
+  assert.match(uploadScript, /filename: 'Drama-Team-Setup\.exe'[\s\S]*?key: 'installers\/Drama-Team-Setup\.exe'[\s\S]*?application\/vnd\.microsoft\.portable-executable/);
+  assert.match(gitignore, /^downloads\/\*\.apk$/m);
+  assert.match(gitignore, /^downloads\/\*\.exe$/m);
   for (const file of [apk, exe]) {
     const ignored = spawnSync('git', ['check-ignore', '--quiet', '--', file], { cwd: projectRoot });
-    assert.notEqual(ignored.status, 0, `${file} is ignored by Git`);
+    assert.equal(ignored.status, 0, `${file} should stay local and be ignored by Git`);
   }
-  assert.match(netlify, /for = "\/downloads\/\*\.apk"[\s\S]*?Content-Type = "application\/vnd\.android\.package-archive"[\s\S]*?Content-Disposition = "attachment"/);
-  assert.match(netlify, /for = "\/downloads\/\*\.exe"[\s\S]*?Content-Type = "application\/vnd\.microsoft\.portable-executable"[\s\S]*?Content-Disposition = "attachment"/);
-  assert.ok(serviceWorker.includes('if (/^\\/downloads\\/.*\\.(?:apk|exe)$/i.test(url.pathname)) return;'));
+  assert.ok(serviceWorker.includes("url.pathname === '/.netlify/functions/app-download'"));
 });
 
 test('install modal ordered list has aligned markers and consistent step spacing', async () => {

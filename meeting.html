@@ -42,39 +42,73 @@
     .participants { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); grid-auto-rows:clamp(50px,10vw,135px); align-content:start; gap:8px; max-height:55vh; overflow-y:auto; padding:8px }
     .participant { position:relative; min-width:0; min-height:0; display:grid; place-items:center; overflow:hidden; border:1px solid #303943; border-radius:10px; background:#1b232b; color:var(--muted); cursor:pointer }
     .participant.is-featured { grid-column:span 2; grid-row:span 2; border-color:#6ee7d8; box-shadow:0 0 0 1px #6ee7d866 }
-    .participant:focus-visible { outline:2px solid var(--gold); outline-offset:2px }
+    .participant-spotlight { position:absolute; inset:0; z-index:1; width:100%; height:100%; padding:0; border:0; border-radius:inherit; background:transparent; color:transparent }
+    .participant-spotlight:focus-visible { outline:2px solid var(--gold); outline-offset:-3px }
     .participant video { display:block; width:100%; height:100%; min-height:0; object-fit:cover }
     .participant audio { display:none }
-    .participant-name { position:absolute; left:10px; bottom:10px; z-index:1; color:white; background:#0009; padding:4px 8px; border-radius:6px; font-size:.84rem }
+    .participant-name { position:absolute; left:10px; bottom:10px; z-index:2; pointer-events:none; color:white; background:#0009; padding:4px 8px; border-radius:6px; font-size:.84rem }
+    .spotlight-moderation { position:absolute; top:8px; right:8px; z-index:3; display:flex; flex-direction:column; align-items:stretch; gap:6px; max-width:70% }
+    .spotlight-moderation button { padding:7px 10px; border:1px solid #76818c; background:#10161deF; color:#fff; font-size:.78rem; line-height:1.2; white-space:nowrap }
+    .spotlight-moderation button:focus-visible { outline:2px solid var(--gold); outline-offset:2px }
     .empty { grid-column:1/-1; padding:28px 15px; text-align:center; color:var(--muted) }
     .controls { margin:12px 0 }
     #roomControls[hidden] { display:none }
     .meeting-messages { display:grid; gap:5px; max-height:130px; overflow-y:auto; margin:8px 0; }
     .meeting-messages:empty { display:none }
     .meeting-message { margin:0; padding:7px 10px; border:1px solid #303943; border-radius:8px; background:#111820; color:var(--muted); font-size:.88rem }
+    #meetingJoinPanel[hidden], #meetingChatPanel[hidden] { display:none !important }
+    .meeting-chat-card { display:grid; gap:12px; margin:0 0 18px; padding:16px; border:1px solid #53645f; border-radius:14px; background:linear-gradient(145deg,#152421,#151c24 68%); }
+    .meeting-chat-heading { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
+    .meeting-chat-heading h2 { margin:2px 0 0; color:var(--gold); font-size:1.2rem; }
+    .meeting-chat-heading p { margin:0; color:var(--muted); font-size:.82rem; }
+    #meetingChatStatus { min-height:1.2em; margin:0; color:var(--muted); font-size:.82rem; }
+    .chat-messages { display:grid; align-content:start; gap:8px; max-height:min(36vh,320px); min-height:100px; overflow:auto; padding:4px; }
+    .chat-empty { margin:0; align-self:center; padding:20px 8px; color:var(--muted); text-align:center; }
+    .chat-message { min-width:0; padding:9px 11px; border:1px solid #303943; border-radius:10px; background:#0d1319; }
+    .chat-message-meta { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin-bottom:4px; color:var(--muted); font-size:.75rem; }
+    .chat-sender { color:var(--text); font-weight:750; }
+    .chat-manager-badge { padding:2px 6px; border-radius:999px; background:#54431f; color:#ffe3a1; font-size:.68rem; font-weight:800; }
+    .chat-message-text { margin:0; color:var(--text); overflow-wrap:anywhere; white-space:pre-wrap; line-height:1.45; }
+    .chat-compose { display:flex; gap:8px; }
+    .chat-compose input { flex:1; min-width:0; }
     @media(max-width:600px) { .shell { width:100%; padding:10px 0 } .panel { padding:16px 12px; border-radius:0; border-left:0; border-right:0 } .join-form>* { width:100% } .meeting-leaders { align-items:flex-start; flex-direction:column; gap:4px; padding:10px 12px } .participants { grid-auto-rows:clamp(48px,14vw,80px); gap:6px; padding:6px; max-height:55vh } .participant { border-radius:7px } .participant-name { left:4px; bottom:4px; max-width:calc(100% - 8px); padding:3px 5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.68rem } }
+    @media(max-width:600px) { .meeting-chat-card { padding:12px 10px; border-radius:11px; } .chat-compose { align-items:stretch; } .chat-compose input { width:1%; } .chat-compose button { flex:0 0 auto; } }
   </style>
 </head>
 <body>
   <main class="shell">
     <header><strong>Drama Team Family</strong><a href="index.html">🏠 Back home</a></header>
     <section class="panel" aria-labelledby="title">
-      <div class="eyebrow">Drama Team Family Meeting</div>
-      <h1 id="title">Join the live meeting</h1>
-      <p class="lead">Enter your name to join. Your microphone and camera start off; turn either one on when you are ready.</p>
-      <form id="joinForm" class="join-form">
-        <label class="sr-only" for="participantName">Your name</label>
-        <input id="participantName" name="name" maxlength="80" autocomplete="name" placeholder="Your name" required>
-        <button id="joinButton" type="submit">Join room</button>
-      </form>
+      <div id="meetingJoinPanel">
+        <div class="eyebrow">Drama Team Family Meeting</div>
+        <h1 id="title">Join the live meeting</h1>
+        <p class="lead">Enter your name to join. Your microphone and camera start off; turn either one on when you are ready.</p>
+        <form id="joinForm" class="join-form">
+          <label class="sr-only" for="participantName">Your name</label>
+          <input id="participantName" name="name" maxlength="80" autocomplete="name" placeholder="Your name" required>
+          <button id="joinButton" type="submit">Join room</button>
+        </form>
+      </div>
+      <section id="meetingChatPanel" class="meeting-chat-card" aria-labelledby="meetingChatTitle" hidden>
+        <div class="meeting-chat-heading">
+          <div><p>Connected to the live room</p><h2 id="meetingChatTitle">Live Meeting Chat</h2></div>
+        </div>
+        <p id="meetingChatStatus" role="status" aria-live="polite">Loading room messages…</p>
+        <div id="chatMessages" class="chat-messages" role="log" aria-live="polite" aria-relevant="additions text"></div>
+        <form id="chatForm" class="chat-compose">
+          <label class="sr-only" for="chatInput">Message</label>
+          <input id="chatInput" name="message" maxlength="500" autocomplete="off" placeholder="Write a message…" required>
+          <button id="chatSendButton" type="submit">Send</button>
+        </form>
+      </section>
       <aside id="meetingLeaders" class="meeting-leaders" data-empty="true" role="status" aria-live="polite">
         <strong class="meeting-leaders-title">Meeting Leaders</strong>
         <span id="meetingLeaderNames" class="meeting-leaders-names">No leaders assigned yet</span>
       </aside>
       <p id="status" role="status" aria-live="polite">Checking LiveKit settings</p>
       <div id="roomControls" class="controls" hidden>
-        <button id="micButton" type="button" class="secondary">Unmute microphone</button>
-        <button id="cameraButton" type="button" class="secondary">Turn camera on</button>
+        <button id="micButton" type="button" class="secondary" data-enabled="false" aria-pressed="false">🔇 Microphone off · turn on</button>
+        <button id="cameraButton" type="button" class="secondary" data-enabled="false" aria-pressed="false">📷 Camera off · turn on</button>
         <button id="screenButton" type="button" class="secondary">Share screen</button>
         <button id="leaveButton" type="button">Leave room</button>
       </div>
@@ -83,9 +117,17 @@
     </section>
   </main>
   <script type="module">
-    import { Room, RoomEvent, Track, VideoPresets } from 'https://esm.sh/livekit-client@2.23.0';
+    import { DisconnectReason, Room, RoomEvent, Track, VideoPresets } from 'https://esm.sh/livekit-client@2.23.0';
+    import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
     const form = document.getElementById('joinForm');
+    const joinPanel = document.getElementById('meetingJoinPanel');
+    const chatPanel = document.getElementById('meetingChatPanel');
+    const chatForm = document.getElementById('chatForm');
+    const chatInput = document.getElementById('chatInput');
+    const chatSendButton = document.getElementById('chatSendButton');
+    const chatMessagesEl = document.getElementById('chatMessages');
+    const chatStatusEl = document.getElementById('meetingChatStatus');
     const nameInput = document.getElementById('participantName');
     const joinButton = document.getElementById('joinButton');
     const statusEl = document.getElementById('status');
@@ -99,10 +141,239 @@
     const messagesEl = document.getElementById('meetingMessages');
     let room;
     let isInRoom = false;
+    let isPageLeaving = false;
+    let autoRejoinState = null;
+    let joinInProgress = false;
+    let joinedAsUmukomite = false;
     let featuredIdentity = null;
     let activeMeetingLeaders = [];
+    const localMediaMutationInProgress = new Set();
     const tiles = new Map();
     const attachedTracks = new WeakMap();
+    const activeMeetingStorageKey = 'dtm_active_meeting';
+    const activeMeetingMaxAgeMs = 4 * 60 * 60 * 1000;
+    const supabaseClient = createClient('https://fedwjrefdabcbbklaafz.supabase.co', 'sb_publishable_wL7XncIhcH0fqjL_Mxo4Lg_U5z_2edi');
+    let chatRoomName = '';
+    let chatChannel = null;
+    let chatInitialLoadComplete = false;
+    let chatRealtimeBuffer = new Map();
+    let chatDeleteRefreshTimer;
+    const meetingNavigationLinks = new Map();
+    let meetingStateChannel;
+    let publishedMeetingState = false;
+
+    try {
+      if (typeof BroadcastChannel === 'function') meetingStateChannel = new BroadcastChannel('dtm_meeting_state');
+    } catch { /* Local storage events are the cross-tab fallback. */ }
+
+    function publishMeetingState(state) {
+      try {
+        if (state?.active === true) localStorage.setItem(activeMeetingStorageKey, JSON.stringify(state));
+        else localStorage.removeItem(activeMeetingStorageKey);
+      } catch { /* Session storage and BroadcastChannel may still be available. */ }
+      try {
+        if (state?.active === true) sessionStorage.setItem(activeMeetingStorageKey, JSON.stringify(state));
+        else sessionStorage.removeItem(activeMeetingStorageKey);
+      } catch { /* Local storage and BroadcastChannel may still be available. */ }
+      try { meetingStateChannel?.postMessage(state?.active === true ? state : { active: false }); }
+      catch { /* Storage event fallback remains available. */ }
+    }
+
+    function setMeetingPageLinksOpenInNewTab(openInNewTab) {
+      if (openInNewTab) {
+        for (const link of document.querySelectorAll('a[href]')) {
+          let targetUrl;
+          try { targetUrl = new URL(link.getAttribute('href'), window.location.href); }
+          catch { continue; }
+          if (targetUrl.origin !== window.location.origin || !targetUrl.pathname.toLowerCase().endsWith('.html') || targetUrl.pathname.toLowerCase().endsWith('/meeting.html')) continue;
+          if (!meetingNavigationLinks.has(link)) meetingNavigationLinks.set(link, {
+            target: link.getAttribute('target'),
+            rel: link.getAttribute('rel')
+          });
+          link.setAttribute('target', '_blank');
+          const rel = new Set((link.getAttribute('rel') || '').split(/\s+/).filter(Boolean));
+          rel.add('noopener');
+          link.setAttribute('rel', [...rel].join(' '));
+        }
+        return;
+      }
+      for (const [link, original] of meetingNavigationLinks) {
+        if (original.target === null) link.removeAttribute('target');
+        else link.setAttribute('target', original.target);
+        if (original.rel === null) link.removeAttribute('rel');
+        else link.setAttribute('rel', original.rel);
+      }
+      meetingNavigationLinks.clear();
+    }
+
+    function clearActiveMeetingState() {
+      publishMeetingState({ active: false });
+      setMeetingPageLinksOpenInNewTab(false);
+    }
+
+    function getManagerSessionToken() {
+      return window.dtmManagerSessionToken?.() || localStorage.getItem('dtm_manager_session') || sessionStorage.getItem('dtm_manager_session') || '';
+    }
+
+    function readActiveMeetingSession() {
+      const saved = [];
+      let foundStoredState = false;
+      for (const storage of [localStorage, sessionStorage]) {
+        try {
+          const raw = storage.getItem(activeMeetingStorageKey);
+          if (!raw) continue;
+          foundStoredState = true;
+          const state = JSON.parse(raw);
+          const joinedAt = typeof state?.joinedAt === 'string' ? Date.parse(state.joinedAt) : NaN;
+          const valid = state?.active === true
+            && typeof state.userName === 'string' && state.userName.trim()
+            && ['umufamiliye', 'umukomite'].includes(state.role)
+            && typeof state.roomName === 'string' && state.roomName.trim()
+            && Number.isFinite(joinedAt)
+            && joinedAt <= Date.now() + 5 * 60 * 1000
+            && Date.now() - joinedAt < activeMeetingMaxAgeMs;
+          if (valid) saved.push({ ...state, userName: state.userName.trim(), joinedAt: new Date(joinedAt).toISOString() });
+        } catch { foundStoredState = true; }
+      }
+      if (saved.length) {
+        saved.sort((left, right) => Date.parse(right.joinedAt) - Date.parse(left.joinedAt));
+        return { state: saved[0], expired: false };
+      }
+      if (foundStoredState) {
+        clearActiveMeetingState();
+        return { state: null, expired: true };
+      }
+      return { state: null, expired: false };
+    }
+
+    function renderChatMessage(message) {
+      if (!message?.id || message.room_name !== chatRoomName || [...chatMessagesEl.querySelectorAll('.chat-message')].some(entry => entry.dataset.messageId === message.id)) return;
+      chatMessagesEl.querySelector('.chat-empty')?.remove();
+      const article = document.createElement('article');
+      article.className = 'chat-message';
+      article.dataset.messageId = message.id;
+      const meta = document.createElement('div');
+      meta.className = 'chat-message-meta';
+      const sender = document.createElement('span');
+      sender.className = 'chat-sender';
+      sender.textContent = message.sender_name || 'Meeting participant';
+      meta.append(sender);
+      if (message.sender_role === 'umukomite') {
+        const badge = document.createElement('span');
+        badge.className = 'chat-manager-badge';
+        badge.textContent = 'Umukomite';
+        meta.append(badge);
+      }
+      const time = document.createElement('time');
+      const createdAt = new Date(message.created_at);
+      time.dateTime = Number.isNaN(createdAt.getTime()) ? '' : createdAt.toISOString();
+      time.textContent = Number.isNaN(createdAt.getTime()) ? '' : createdAt.toLocaleString();
+      meta.append(time);
+      const text = document.createElement('p');
+      text.className = 'chat-message-text';
+      text.textContent = message.message || '';
+      article.append(meta, text);
+      chatMessagesEl.append(article);
+      while (chatMessagesEl.querySelectorAll('.chat-message').length > 200) chatMessagesEl.querySelector('.chat-message')?.remove();
+      chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+    }
+
+    async function loadChatMessages() {
+      if (!isInRoom || !chatRoomName) return;
+      const { data, error } = await supabaseClient.from('meeting_chat_messages')
+        .select('id,room_name,sender_name,sender_role,message,created_at')
+        .eq('room_name', chatRoomName)
+        .order('created_at', { ascending: true })
+        .limit(200);
+      if (error) {
+        chatStatusEl.textContent = 'Chat messages could not be loaded. You can still try sending a message.';
+        return;
+      }
+      const byId = new Map((data || []).map(message => [message.id, message]));
+      for (const message of chatRealtimeBuffer.values()) byId.set(message.id, message);
+      chatRealtimeBuffer.clear();
+      const messages = [...byId.values()].sort((left, right) => new Date(left.created_at) - new Date(right.created_at));
+      chatMessagesEl.replaceChildren();
+      if (!messages.length) {
+        const empty = document.createElement('p');
+        empty.className = 'chat-empty';
+        empty.textContent = 'No messages yet. Start the conversation.';
+        chatMessagesEl.append(empty);
+      } else {
+        messages.forEach(renderChatMessage);
+      }
+      chatInitialLoadComplete = true;
+      chatStatusEl.textContent = '';
+      chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+    }
+
+    function stopMeetingChat() {
+      if (chatChannel) supabaseClient.removeChannel(chatChannel).catch(() => {});
+      chatChannel = null;
+      chatRoomName = '';
+      chatInitialLoadComplete = false;
+      chatRealtimeBuffer.clear();
+      clearTimeout(chatDeleteRefreshTimer);
+      chatPanel.hidden = true;
+      joinPanel.hidden = false;
+    }
+
+    function startMeetingChat(roomName) {
+      chatRoomName = roomName;
+      joinPanel.hidden = true;
+      chatPanel.hidden = false;
+      chatInitialLoadComplete = false;
+      chatRealtimeBuffer.clear();
+      chatStatusEl.textContent = 'Loading room messages…';
+      chatChannel = supabaseClient.channel(`meeting-chat-${roomName}-${Date.now()}`)
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'meeting_chat_messages' }, payload => {
+          if (payload.new?.room_name !== chatRoomName) return;
+          if (!chatInitialLoadComplete) chatRealtimeBuffer.set(payload.new.id, payload.new);
+          renderChatMessage(payload.new);
+        })
+        .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'meeting_chat_messages' }, payload => {
+          if (!payload.old?.room_name || payload.old.room_name === chatRoomName) {
+            if (payload.old?.id) chatRealtimeBuffer.delete(payload.old.id);
+            chatMessagesEl.replaceChildren();
+            clearTimeout(chatDeleteRefreshTimer);
+            chatDeleteRefreshTimer = window.setTimeout(() => void loadChatMessages(), 100);
+          }
+        })
+        .subscribe(status => {
+          if (status === 'SUBSCRIBED') void loadChatMessages();
+          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') chatStatusEl.textContent = 'Live chat sync is reconnecting.';
+        });
+    }
+
+    chatForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      const message = chatInput.value.trim();
+      if (!isInRoom || !message || message.length > 500) return;
+      chatSendButton.disabled = true;
+      try {
+        const response = await fetch('/.netlify/functions/meeting-chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'send', message, role: joinedAsUmukomite ? 'umukomite' : 'umufamiliye',
+            deviceId: localStorage.getItem('dtf_device_id'),
+            deviceToken: localStorage.getItem('dtf_device_token'),
+            sessionToken: joinedAsUmukomite ? getManagerSessionToken() : ''
+          })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (response.status === 401 && joinedAsUmukomite) window.dtmManagerSessionRejected?.();
+        if (!response.ok) throw new Error(result.error || 'Message could not be sent.');
+        chatInput.value = '';
+        chatStatusEl.textContent = '';
+        if (result.message) renderChatMessage(result.message);
+      } catch (error) {
+        chatStatusEl.textContent = error.message || 'Message could not be sent.';
+      } finally {
+        chatSendButton.disabled = false;
+        chatInput.focus();
+      }
+    });
 
     try {
       const saved = JSON.parse(localStorage.getItem('status') || '[]');
@@ -141,13 +412,76 @@
       displayMeetingLeaders(activeMeetingLeaders.filter(leader => leader.identity !== identity));
     }
 
-    function addMeetingMessage(message) {
+    function addMeetingMessage(message, brief = false) {
       const entry = document.createElement('p');
       entry.className = 'meeting-message';
       entry.textContent = message;
       messagesEl.append(entry);
       while (messagesEl.childElementCount > 6) messagesEl.firstElementChild.remove();
       messagesEl.scrollTop = messagesEl.scrollHeight;
+      if (brief) window.setTimeout(() => entry.remove(), 5000);
+    }
+
+    function localMediaPublication(kind) {
+      const source = kind === 'microphone' ? Track.Source.Microphone : Track.Source.Camera;
+      return room?.localParticipant?.getTrackPublication(source);
+    }
+
+    function isLocalMediaEnabled(kind) {
+      const participant = room?.localParticipant;
+      if (!participant) return false;
+      const enabled = kind === 'microphone' ? participant.isMicrophoneEnabled : participant.isCameraEnabled;
+      const publication = localMediaPublication(kind);
+      return enabled === true && Boolean(publication?.track) && publication.isMuted !== true;
+    }
+
+    function syncMediaButton(button, kind) {
+      const enabled = isLocalMediaEnabled(kind);
+      button.dataset.enabled = String(enabled);
+      button.setAttribute('aria-pressed', String(enabled));
+      button.textContent = kind === 'microphone'
+        ? enabled ? '🎙️ Microphone on · mute' : '🔇 Microphone off · turn on'
+        : enabled ? '🎥 Camera on · turn off' : '📷 Camera off · turn on';
+      return enabled;
+    }
+
+    function syncLocalMediaControls() {
+      syncMediaButton(micButton, 'microphone');
+      syncMediaButton(cameraButton, 'camera');
+    }
+
+    function handleLocalTrackMute(publication, participant, muted) {
+      if (!room || participant !== room.localParticipant) return;
+      const kind = publication.source === Track.Source.Microphone
+        ? 'microphone'
+        : publication.source === Track.Source.Camera ? 'camera' : null;
+      if (!kind) return;
+      const button = kind === 'microphone' ? micButton : cameraButton;
+      const wasEnabled = button.dataset.enabled === 'true';
+      syncMediaButton(button, kind);
+      if (muted && wasEnabled && !localMediaMutationInProgress.has(kind)) {
+        addMeetingMessage(kind === 'microphone'
+          ? 'Your microphone was muted by a moderator.'
+          : 'Your camera was turned off by a moderator.', true);
+      }
+    }
+
+    async function toggleLocalMedia(kind, button) {
+      if (!room || button.disabled) return;
+      const enabled = !isLocalMediaEnabled(kind);
+      const participant = room.localParticipant;
+      localMediaMutationInProgress.add(kind);
+      button.disabled = true;
+      try {
+        if (kind === 'microphone') await participant.setMicrophoneEnabled(enabled);
+        else await participant.setCameraEnabled(enabled);
+      } catch (error) {
+        setStatus(error.message || `Could not change the ${kind} setting.`, 'error');
+      } finally {
+        localMediaMutationInProgress.delete(kind);
+        button.disabled = false;
+        syncMediaButton(button, kind);
+      }
     }
 
     function setFeaturedParticipant(identity) {
@@ -157,9 +491,83 @@
       for (const [participantIdentity, participantTileEl] of tiles) {
         const isFeatured = participantIdentity === identity;
         participantTileEl.classList.toggle('is-featured', isFeatured);
-        participantTileEl.setAttribute('aria-pressed', String(isFeatured));
+        const spotlightButton = participantTileEl.querySelector('.participant-spotlight');
+        spotlightButton?.setAttribute('aria-pressed', String(isFeatured));
+        const participantName = participantTileEl.querySelector('.participant-name')?.textContent || participantIdentity;
+        spotlightButton?.setAttribute('aria-label', isFeatured
+          ? `${participantName} is in the main spotlight`
+          : `Make ${participantName} the main spotlight`);
       }
       participantsEl.prepend(tile);
+      updateSpotlightModerationControls();
+    }
+
+    function canSpotlightRemoveParticipant(participant) {
+      try {
+        const role = JSON.parse(participant.metadata || '{}').role;
+        if (role === 'umukomite') return false;
+        if (role === 'umufamiliye' || role === 'member') return true;
+      } catch { /* Unknown roles remain protected, matching server policy. */ }
+      return participant.identity?.startsWith('member-') === true;
+    }
+
+    function updateSpotlightModerationControls() {
+      for (const tile of tiles.values()) tile.querySelector('.spotlight-moderation')?.remove();
+      if (!joinedAsUmukomite || !getManagerSessionToken() || !isInRoom || !room || !featuredIdentity || featuredIdentity === room.localParticipant.identity) return;
+      const participant = room.remoteParticipants.get(featuredIdentity);
+      const tile = tiles.get(featuredIdentity);
+      if (!participant || !tile) return;
+
+      const group = document.createElement('div');
+      group.className = 'spotlight-moderation';
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', `Moderation controls for ${participant.name || participant.identity}`);
+      const addAction = (label, action, disabled = false) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = label;
+        button.disabled = disabled;
+        button.addEventListener('click', () => moderateSpotlightParticipant(action, participant, group));
+        group.append(button);
+      };
+      addAction('Mute Mic', 'mute_mic');
+      addAction('Camera Off', 'mute_camera');
+      addAction('Remove', 'remove', !canSpotlightRemoveParticipant(participant));
+      tile.append(group);
+    }
+
+    async function moderateSpotlightParticipant(action, participant, group) {
+      if (!joinedAsUmukomite) return;
+      const managerSessionToken = getManagerSessionToken();
+      if (!managerSessionToken) return;
+      const displayName = participant.name || 'this participant';
+      if (action === 'remove' && !window.confirm(`Remove ${displayName} from the live meeting?`)) return;
+
+      const buttons = [...group.querySelectorAll('button')];
+      buttons.forEach(button => { button.disabled = true; });
+      let removalSucceeded = false;
+      try {
+        const response = await fetch('/.netlify/functions/livekit-moderate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action, identity: participant.identity, sessionToken: managerSessionToken })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (response.status === 401) window.dtmManagerSessionRejected?.();
+        if (!response.ok) throw new Error(result.error || 'Could not manage this meeting participant.');
+        removalSucceeded = action === 'remove';
+        addMeetingMessage(action === 'remove'
+          ? `${displayName} was removed from the meeting.`
+          : result.message || `${displayName}'s media setting was updated.`, true);
+      } catch (error) {
+        setStatus(error.message, 'error');
+      } finally {
+        if (group.isConnected && !removalSucceeded) {
+          buttons.forEach((button, index) => {
+            button.disabled = index === 2 && !canSpotlightRemoveParticipant(participant);
+          });
+        }
+      }
     }
 
     function removeMediaElement(element) {
@@ -193,6 +601,7 @@
       }
       tiles.clear();
       featuredIdentity = null;
+      joinedAsUmukomite = false;
       participantsEl.replaceChildren();
     }
 
@@ -224,17 +633,13 @@
         label.className = 'participant-name';
         label.textContent = participant.name || participant.identity;
         tile.append(label);
-        tile.tabIndex = 0;
-        tile.setAttribute('role', 'button');
-        tile.setAttribute('aria-label', `${label.textContent}, make main video`);
-        tile.setAttribute('aria-pressed', 'false');
-        tile.addEventListener('click', () => setFeaturedParticipant(participant.identity));
-        tile.addEventListener('keydown', event => {
-          if (event.target === tile && (event.key === 'Enter' || event.key === ' ')) {
-            event.preventDefault();
-            setFeaturedParticipant(participant.identity);
-          }
-        });
+        const spotlightButton = document.createElement('button');
+        spotlightButton.type = 'button';
+        spotlightButton.className = 'participant-spotlight';
+        spotlightButton.setAttribute('aria-label', `Make ${label.textContent} the main spotlight`);
+        spotlightButton.setAttribute('aria-pressed', 'false');
+        spotlightButton.addEventListener('click', () => setFeaturedParticipant(participant.identity));
+        tile.append(spotlightButton);
         tiles.set(participant.identity, tile);
         participantsEl.querySelector('.empty')?.remove();
         participantsEl.append(tile);
@@ -275,23 +680,33 @@
       }
     }
 
-    function handleRoomDisconnected(activeRoom) {
+    function handleRoomDisconnected(activeRoom, reason) {
+      if (isPageLeaving) return;
+      const wasModeratorRemoved = reason === DisconnectReason.PARTICIPANT_REMOVED || reason === DisconnectReason.ROOM_DELETED;
+      if (publishedMeetingState || wasModeratorRemoved) {
+        clearActiveMeetingState();
+        publishedMeetingState = false;
+      }
       isInRoom = false;
       clearRoomTiles(activeRoom);
       displayMeetingLeaders([]);
       showEmptyRoom('You are not connected to the meeting.');
       if (room === activeRoom) room = undefined;
       controls.hidden = true;
-      form.hidden = false;
+      stopMeetingChat();
       joinButton.disabled = false;
-      micButton.textContent = 'Unmute microphone';
-      cameraButton.textContent = 'Turn camera on';
+      syncLocalMediaControls();
       screenButton.textContent = 'Share screen';
-      setStatus('Meeting connection ended. You can rejoin the room.', 'error');
+      setStatus(wasModeratorRemoved
+        ? 'You were removed from the live meeting. Join again if you have access.'
+        : 'Meeting connection ended. You can rejoin the room.', 'error');
     }
 
     async function leaveRoom() {
       const leavingRoom = room;
+      clearActiveMeetingState();
+      publishedMeetingState = false;
+      autoRejoinState = null;
       isInRoom = false;
       room = undefined;
       if (leavingRoom) await leavingRoom.disconnect().catch(() => {});
@@ -299,18 +714,31 @@
       displayMeetingLeaders([]);
       showEmptyRoom('You left the meeting.');
       controls.hidden = true;
-      form.hidden = false;
+      stopMeetingChat();
       joinButton.disabled = false;
-      micButton.textContent = 'Unmute microphone';
-      cameraButton.textContent = 'Turn camera on';
+      syncLocalMediaControls();
       screenButton.textContent = 'Share screen';
       setStatus('You left the meeting.', '');
     }
 
     form.addEventListener('submit', async event => {
       event.preventDefault();
-      if (room) return;
-      setStatus('Getting a secure room token\u2026');
+      if (room || joinInProgress) return;
+      joinInProgress = true;
+      const rejoinState = autoRejoinState;
+      const isAutomaticRejoin = Boolean(rejoinState);
+      const managerSessionToken = getManagerSessionToken();
+      const requestedRole = rejoinState?.role || (managerSessionToken ? 'umukomite' : 'umufamiliye');
+      if (requestedRole === 'umukomite' && !managerSessionToken) {
+        clearActiveMeetingState();
+        autoRejoinState = null;
+        joinInProgress = false;
+        setStatus('Your Umukomite session expired. Sign in again to rejoin the meeting.', 'error');
+        window.location.replace('login.html?role=umukomite');
+        return;
+      }
+      setStatus(isAutomaticRejoin ? 'Reconnecting to live meeting…' : 'Getting a secure room token\u2026');
+      try {
       await window.withButtonLoading(joinButton, async () => { try {
         const response = await fetch('/.netlify/functions/livekit-token', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -318,12 +746,27 @@
             name: nameInput.value.trim(),
             deviceId: localStorage.getItem('dtf_device_id'),
             deviceToken: localStorage.getItem('dtf_device_token'),
-            role: (window.dtmManagerSessionToken?.() || localStorage.getItem('dtm_manager_session') || sessionStorage.getItem('dtm_manager_session')) ? 'umukomite' : 'umufamiliye',
-            managerSessionToken: window.dtmManagerSessionToken?.() || localStorage.getItem('dtm_manager_session') || sessionStorage.getItem('dtm_manager_session')
+            role: requestedRole,
+            managerSessionToken
           })
         });
         const data = await response.json();
-        if (!response.ok) throw new Error(data.error || 'Could not create a room token.');
+        if (!response.ok) {
+          if (isAutomaticRejoin) {
+            clearActiveMeetingState();
+            autoRejoinState = null;
+          }
+          if (requestedRole === 'umukomite' && response.status === 401 && /manager sign-in/i.test(data.error || '')) {
+            window.dtmManagerSessionRejected?.();
+          }
+          throw new Error(data.error || 'Could not create a room token.');
+        }
+        if (isAutomaticRejoin && data.roomName !== rejoinState.roomName) {
+          clearActiveMeetingState();
+          autoRejoinState = null;
+          throw new Error('The saved meeting session belongs to a different room. Join again to continue.');
+        }
+        joinedAsUmukomite = requestedRole === 'umukomite' && data.role === 'umukomite';
 
         room = new Room({
           adaptiveStream: true,
@@ -345,7 +788,10 @@
         });
         room.on(RoomEvent.LocalTrackUnpublished, publication => {
           if (publication.track) detachTrack(publication.track);
+          syncLocalMediaControls();
         });
+        room.on(RoomEvent.TrackMuted, (publication, participant) => handleLocalTrackMute(publication, participant, true));
+        room.on(RoomEvent.TrackUnmuted, (publication, participant) => handleLocalTrackMute(publication, participant, false));
         room.on(RoomEvent.ParticipantConnected, participant => {
           participantTile(participant);
           syncMeetingLeaders(activeRoom.metadata, activeRoom);
@@ -356,14 +802,29 @@
           removeParticipant(participant);
           removeDepartedMeetingLeader(participant.identity);
         });
-        room.on(RoomEvent.Disconnected, () => {
-          handleRoomDisconnected(activeRoom);
+        room.on(RoomEvent.Disconnected, reason => {
+          handleRoomDisconnected(activeRoom, reason);
         });
         room.on(RoomEvent.Reconnecting, () => setStatus('Connection interrupted. Reconnecting…', ''));
         room.on(RoomEvent.Reconnected, () => setStatus('Reconnected to the meeting.', 'success'));
         setStatus('Connecting to LiveKit\u2026');
         await room.connect(data.serverUrl, data.token);
+        // Connecting only establishes signaling. Keep local publishing off until a button tap.
+        await room.localParticipant.setMicrophoneEnabled(false);
+        await room.localParticipant.setCameraEnabled(false);
+        syncLocalMediaControls();
         isInRoom = true;
+        publishMeetingState({
+          active: true,
+          roomName: data.roomName,
+          userName: room.localParticipant.name || nameInput.value.trim(),
+          role: data.role || requestedRole,
+          joinedAt: new Date().toISOString()
+        });
+        publishedMeetingState = true;
+        autoRejoinState = null;
+        setMeetingPageLinksOpenInNewTab(true);
+        startMeetingChat(data.roomName);
         syncMeetingLeaders(activeRoom.metadata, activeRoom);
         participantTile(room.localParticipant);
         setFeaturedParticipant(room.localParticipant.identity);
@@ -374,9 +835,6 @@
           }
         }
         screenButton.textContent = 'Share screen';
-        micButton.textContent = 'Unmute microphone';
-        cameraButton.textContent = 'Turn camera on';
-        form.hidden = true;
         controls.hidden = false;
         addMeetingMessage('You joined the meeting.');
         setStatus(`Connected to ${data.roomName}.`, 'success');
@@ -385,6 +843,11 @@
         const failedRoom = room;
         room = undefined;
         isInRoom = false;
+        joinedAsUmukomite = false;
+        if (publishedMeetingState) {
+          clearActiveMeetingState();
+          publishedMeetingState = false;
+        }
         if (failedRoom) {
           await failedRoom.disconnect().catch(() => {});
           clearRoomTiles(failedRoom);
@@ -392,31 +855,17 @@
         displayMeetingLeaders([]);
         showEmptyRoom('No one is live. Join to start.');
         controls.hidden = true;
-        form.hidden = false;
+        stopMeetingChat();
+        syncLocalMediaControls();
         setStatus(error.message || 'Could not join the room.', 'error');
-      } }, 'Joining...');
+      } }, isAutomaticRejoin ? 'Reconnecting...' : 'Joining...');
+      } finally {
+        joinInProgress = false;
+      }
     });
 
-    micButton.addEventListener('click', async () => {
-      if (!room) return;
-      const enabled = !room.localParticipant.isMicrophoneEnabled;
-      try {
-        await room.localParticipant.setMicrophoneEnabled(enabled);
-        micButton.textContent = enabled ? 'Mute microphone' : 'Unmute microphone';
-      } catch (error) {
-        setStatus(error.message || 'Could not change the microphone setting.', 'error');
-      }
-    });
-    cameraButton.addEventListener('click', async () => {
-      if (!room) return;
-      const enabled = !room.localParticipant.isCameraEnabled;
-      try {
-        await room.localParticipant.setCameraEnabled(enabled);
-        cameraButton.textContent = enabled ? 'Turn camera off' : 'Turn camera on';
-      } catch (error) {
-        setStatus(error.message || 'Could not change the camera setting.', 'error');
-      }
-    });
+    micButton.addEventListener('click', () => toggleLocalMedia('microphone', micButton));
+    cameraButton.addEventListener('click', () => toggleLocalMedia('camera', cameraButton));
     screenButton.addEventListener('click', async () => {
       if (!room) return;
       const enabled = !room.localParticipant.isScreenShareEnabled;
@@ -428,7 +877,35 @@
       }
     });
     document.getElementById('leaveButton').addEventListener('click', leaveRoom);
-    checkConfiguration();
+    function markPageLeaving() {
+      isPageLeaving = true;
+    }
+    window.addEventListener('beforeunload', markPageLeaving);
+    window.addEventListener('pagehide', markPageLeaving);
+    window.addEventListener('pageshow', () => { isPageLeaving = false; });
+
+    async function restoreActiveMeetingOrCheckConfiguration() {
+      const saved = readActiveMeetingSession();
+      if (!saved.state) {
+        await checkConfiguration();
+        if (saved.expired) setStatus('Your saved meeting session expired. Join the live meeting again.', 'error');
+        return;
+      }
+
+      autoRejoinState = saved.state;
+      nameInput.value = saved.state.userName;
+      if (saved.state.role === 'umukomite' && !getManagerSessionToken()) {
+        clearActiveMeetingState();
+        autoRejoinState = null;
+        setStatus('Your Umukomite session expired. Sign in again to rejoin the meeting.', 'error');
+        window.location.replace('login.html?role=umukomite');
+        return;
+      }
+      setStatus('Reconnecting to live meeting…');
+      form.requestSubmit();
+    }
+
+    void restoreActiveMeetingOrCheckConfiguration();
   </script>
 </body>
 </html>

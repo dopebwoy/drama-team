@@ -9,6 +9,7 @@
     <meta name="apple-mobile-web-app-title" content="Drama Team">
     <link rel="apple-touch-icon" href="/photos/apple-touch-icon.png">
     <script src="/pwa.js" defer></script>
+    <script src="/meeting-float.js" defer></script>
     <script src="/guard.js"></script>
     <title>Umukomite | Drama Team Family</title>
     <!-- Google tag (gtag.js) -->
@@ -635,6 +636,9 @@
         .moderation-person { min-width: 0; }
         .moderation-name { display: block; overflow-wrap: anywhere; font: 600 14px/1.35 system-ui, sans-serif; }
         .moderation-role { display: block; margin-top: 4px; color: var(--muted); font: 11px system-ui, sans-serif; }
+        .moderation-media-status { display: block; margin-top: 5px; color: var(--muted); font: 11px/1.4 system-ui, sans-serif; }
+        .moderation-controls { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 7px; }
+        .moderation-controls button { min-height: 40px; }
         .moderation-empty { grid-column: 1 / -1; margin: 0; padding: 16px; border: 1px dashed var(--border); border-radius: 10px; color: var(--muted); text-align: center; font: 13px/1.5 system-ui, sans-serif; }
         .meeting-remove { flex: 0 0 auto; }
         .meeting-leader { flex: 0 0 auto; }
@@ -733,7 +737,7 @@
             <a class="secondary-button nav-action-link" href="store.html">Gallery</a>
             <a class="secondary-button nav-action-link" href="contributions.html">Contributions</a>
             <a class="secondary-button nav-action-link" href="manager.html">Contact Inbox</a>
-            <button class="primary-button" type="button" id="startMeetingButton">Start Meeting</button>
+            <a class="primary-button nav-action-link" id="startMeetingButton" href="meeting.html" aria-label="Start the live meeting" title="Start the live meeting">Start Meeting</a>
             <a class="danger-button nav-action-link" href="index.html" id="logoutButton">Log Out</a>
         </div>
     </nav>
@@ -769,6 +773,7 @@
                 <div class="meeting-summary">
                     <span id="meetingCount" class="meeting-count">Checking room…</span>
                     <button class="secondary-button" id="refreshMeetingButton" type="button">Refresh</button>
+                    <button class="danger-button" id="clearMeetingChatButton" type="button">Clear Meeting Chat</button>
                 </div>
             </div>
             <p class="meeting-status" id="meetingModerationStatus" role="status" aria-live="polite">Checking manager access…</p>
@@ -885,6 +890,42 @@
 
         "use strict";
 
+        const startMeetingButton = document.getElementById("startMeetingButton");
+        let checkingMeetingStatus = false;
+        function setMeetingButtonState(ongoing) {
+            if (!startMeetingButton) return;
+            const label = ongoing ? "Join Meeting" : "Start Meeting";
+            const accessibleLabel = ongoing ? "Join the live meeting" : "Start the live meeting";
+            startMeetingButton.textContent = label;
+            startMeetingButton.setAttribute("aria-label", accessibleLabel);
+            startMeetingButton.title = accessibleLabel;
+        }
+        async function refreshMeetingButtonStatus() {
+            if (!startMeetingButton || checkingMeetingStatus) return;
+            checkingMeetingStatus = true;
+            try {
+                const response = await fetch("/.netlify/functions/livekit-status", {
+                    headers: { Accept: "application/json" },
+                    cache: "no-store"
+                });
+                if (!response.ok) return;
+                const status = await response.json();
+                const participantCount = Number(status.participantCount) || 0;
+                setMeetingButtonState(status.active === true || status.ongoing === true || participantCount > 0);
+            } catch {
+                // Keep the default or last known label; the meeting button remains available.
+            } finally {
+                checkingMeetingStatus = false;
+            }
+        }
+        refreshMeetingButtonStatus();
+        window.setInterval(() => {
+            if (!document.hidden) refreshMeetingButtonStatus();
+        }, 30000);
+        document.addEventListener("visibilitychange", () => {
+            if (!document.hidden) refreshMeetingButtonStatus();
+        });
+
         const SUPABASE_URL = "https://fedwjrefdabcbbklaafz.supabase.co";
         const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_wL7XncIhcH0fqjL_Mxo4Lg_U5z_2edi";
         const BUCKET_NAME = "photos";
@@ -910,7 +951,6 @@
         const cleanupButton = document.getElementById("cleanupButton");
         const uploadButton = document.getElementById("uploadButton");
         const fileInput = document.getElementById("fileInput");
-        const startMeetingButton = document.getElementById("startMeetingButton");
         const logoutButton = document.getElementById("logoutButton");
 
         const totalPhotos = document.getElementById("totalPhotos");
@@ -936,6 +976,7 @@
         const meetingCount = document.getElementById("meetingCount");
         const meetingModerationStatus = document.getElementById("meetingModerationStatus");
         const refreshMeetingButton = document.getElementById("refreshMeetingButton");
+        const clearMeetingChatButton = document.getElementById("clearMeetingChatButton");
         const photosTab = document.getElementById("photosTab");
         const videosTab = document.getElementById("videosTab");
         const managerSessionToken = window.dtmManagerSessionToken?.() || localStorage.getItem("dtm_manager_session") || sessionStorage.getItem("dtm_manager_session");
@@ -1066,14 +1107,6 @@
         });
         loadContributionAdmin();
 
-        const MEETING_URL = "meeting.html";
-
-        if (startMeetingButton) {
-            startMeetingButton.addEventListener("click", () => {
-                window.location.href = MEETING_URL;
-            });
-        }
-
         if (logoutButton) {
             logoutButton.addEventListener("click", () => {
                 localStorage.removeItem("active");
@@ -1114,8 +1147,34 @@
                 const role = document.createElement("span");
                 role.className = "moderation-role";
                 role.textContent = participant.role === "umukomite" ? "Umukomite · protected" : participant.role === "umufamiliye" ? "Umufamiliye" : "Unknown role · protected";
-                person.append(name, role);
+                const microphoneStatus = participant.microphoneStatus || "off";
+                const cameraStatus = participant.cameraStatus || "off";
+                const mediaStatus = document.createElement("span");
+                mediaStatus.className = "moderation-media-status";
+                mediaStatus.textContent = `Mic: ${microphoneStatus} · Camera: ${cameraStatus}`;
+                person.append(name, role, mediaStatus);
                 row.append(person);
+
+                const controls = document.createElement("div");
+                controls.className = "moderation-controls";
+
+                const muteMicButton = document.createElement("button");
+                muteMicButton.type = "button";
+                muteMicButton.className = "secondary-button meeting-media-button";
+                muteMicButton.textContent = "Mute Mic";
+                muteMicButton.disabled = microphoneStatus !== "on";
+                muteMicButton.setAttribute("aria-label", `Mute ${participant.name || "participant"}'s microphone`);
+                muteMicButton.addEventListener("click", () => setMeetingMedia(participant, "mute_mic", muteMicButton));
+                controls.append(muteMicButton);
+
+                const cameraOffButton = document.createElement("button");
+                cameraOffButton.type = "button";
+                cameraOffButton.className = "secondary-button meeting-media-button";
+                cameraOffButton.textContent = "Camera Off";
+                cameraOffButton.disabled = cameraStatus !== "on";
+                cameraOffButton.setAttribute("aria-label", `Turn off ${participant.name || "participant"}'s camera`);
+                cameraOffButton.addEventListener("click", () => setMeetingMedia(participant, "mute_camera", cameraOffButton));
+                controls.append(cameraOffButton);
 
                 const leaderButton = document.createElement("button");
                 leaderButton.type = "button";
@@ -1126,7 +1185,7 @@
                     ? `Remove ${participant.name || "participant"} as a meeting leader`
                     : `Make ${participant.name || "participant"} a meeting leader`);
                 leaderButton.addEventListener("click", () => window.withButtonLoading(leaderButton, () => setMeetingLeader(participant, participant.isMeetingLeader !== true), "Updating..."));
-                row.append(leaderButton);
+                controls.append(leaderButton);
 
                 if (participant.canRemove === true) {
                     const removeButton = document.createElement("button");
@@ -1135,8 +1194,9 @@
                     removeButton.textContent = "Remove";
                     removeButton.setAttribute("aria-label", `Remove ${participant.name || "participant"} from the meeting`);
                     removeButton.addEventListener("click", () => window.withButtonLoading(removeButton, () => removeMeetingParticipant(participant), "Removing..."));
-                    row.append(removeButton);
+                    controls.append(removeButton);
                 }
+                row.append(controls);
                 meetingParticipants.append(row);
             }
         }
@@ -1161,6 +1221,19 @@
                 await refreshMeetingParticipants();
             } catch (error) {
                 setMeetingStatus(error.message, "error");
+            }
+        }
+
+        async function setMeetingMedia(participant, action, button) {
+            const displayName = participant.name || "This participant";
+            button.disabled = true;
+            try {
+                const result = await moderateMeeting(action, participant.identity);
+                await refreshMeetingParticipants();
+                setMeetingStatus(result.message || `${displayName}'s media setting was updated.`, "success");
+            } catch (error) {
+                setMeetingStatus(error.message, "error");
+                button.disabled = false;
             }
         }
 
@@ -1199,7 +1272,32 @@
             }
         }
 
+        async function clearMeetingChat() {
+            if (!managerSessionToken) {
+                window.dtmManagerSessionRejected?.();
+                return;
+            }
+            if (!window.confirm("Clear the live meeting chat for everyone?")) return;
+            clearMeetingChatButton.disabled = true;
+            try {
+                const response = await fetch("/.netlify/functions/meeting-chat", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ action: "clear", sessionToken: managerSessionToken })
+                });
+                const result = await response.json().catch(() => ({}));
+                if (response.status === 401) window.dtmManagerSessionRejected?.();
+                if (!response.ok) throw new Error(result.error || "Meeting chat could not be cleared.");
+                setMeetingStatus(result.clearedCount ? "Meeting chat cleared." : "Meeting chat is already empty.", "success");
+            } catch (error) {
+                setMeetingStatus(error.message, "error");
+            } finally {
+                clearMeetingChatButton.disabled = false;
+            }
+        }
+
         refreshMeetingButton.addEventListener("click", () => window.withButtonLoading(refreshMeetingButton, refreshMeetingParticipants, "Loading..."));
+        clearMeetingChatButton.addEventListener("click", () => window.withButtonLoading(clearMeetingChatButton, clearMeetingChat, "Clearing..."));
         if (managerSessionToken) {
             refreshMeetingParticipants();
             window.setInterval(() => {

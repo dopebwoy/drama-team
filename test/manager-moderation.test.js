@@ -16,15 +16,30 @@ test('only Umufamiliye participants can be removed by Umukomite', () => {
   assert.equal(participantRole({ identity: 'manager-older-client' }), 'umukomite');
 });
 
-test('manager sessions use configured signing and password secrets', () => {
+test('manager sessions use configured signing secrets and are invalidated by the stored session version', async () => {
+  const previousFetch = globalThis.fetch;
+  const priorSupabaseUrl = process.env.SUPABASE_URL;
+  const priorServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  let currentVersion = 0;
+  globalThis.fetch = async () => new Response(JSON.stringify([{ value: currentVersion }]), { status: 200 });
+  process.env.SUPABASE_URL = 'https://manager-session-test.supabase.co';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'manager-session-test-service-key';
   process.env.MANAGER_SESSION_SECRET='m'.repeat(40);
   process.env.UMUKOMITE_PASSWORD='private-manager-passphrase';
   const token = createManagerSession('Test manager');
-  assert.equal(verifyManagerSession(token)?.name, 'Test manager');
-  assert.equal(verifyManagerSession(`${token.slice(0, -1)}x`), null);
-  assert.equal(verifyManagerSession(createManagerSession('Expired', 0)), null);
-  assert.equal(isManagerPasswordValid('private-manager-passphrase'), true);
-  assert.equal(isManagerPasswordValid('incorrect'), false);
+  try {
+    assert.equal((await verifyManagerSession(token))?.name, 'Test manager');
+    assert.equal(await verifyManagerSession(`${token.slice(0, -1)}x`), null);
+    assert.equal(await verifyManagerSession(createManagerSession('Expired', 0)), null);
+    currentVersion = 1;
+    assert.equal(await verifyManagerSession(token), null);
+    assert.equal(isManagerPasswordValid('private-manager-passphrase'), true);
+    assert.equal(isManagerPasswordValid('incorrect'), false);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (priorSupabaseUrl === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = priorSupabaseUrl;
+    if (priorServiceKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY; else process.env.SUPABASE_SERVICE_ROLE_KEY = priorServiceKey;
+  }
 });
 
 test('Umukomite login requires the configured environment password', async () => {
@@ -42,7 +57,7 @@ test('Umukomite login requires the configured environment password', async () =>
     }));
     const body = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(verifyManagerSession(body.sessionToken)?.name, 'Test manager');
+    assert.equal((await verifyManagerSession(body.sessionToken))?.name, 'Test manager');
     const rejected=await managerLogin(new Request('http://localhost/.netlify/functions/manager-login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'Test manager',password:'wrong-password'})}));
     assert.equal(rejected.status,401);
   } finally {

@@ -519,6 +519,15 @@
             text-align: center;
         }
 
+        footer a {
+            color: var(--muted);
+            text-decoration: underline;
+            text-decoration-color: rgba(230, 201, 137, 0.45);
+            text-underline-offset: 3px;
+        }
+
+        footer a:hover { color: var(--gold); }
+
         @media (max-width: 700px) {
             .nav-inner {
                 flex-direction: column;
@@ -592,7 +601,7 @@
             <div class="brand">Drama Team Family </div>
             <ul class="nav-links">
                 <li><a href="about.html">About</a></li>
-                <li><a href="contact.html">Contact</a></li>
+                <li><a href="contact.html">help?</a></li>
             </ul>
         </div>
     </nav>
@@ -601,13 +610,14 @@
         <section class="hero">
             <div class="hero-panel">
                 <span class="eyebrow">Welcome</span>
-                <h1>Welcome to <span class="highlight">Drama Team Family</span>, a home for our gallery, creative fellowship, and shared memories.</h1>
+                <h1>Welcome to <span class="highlight">Drama Team Family</span>, a home for our gallery, big family, and shared memories.</h1>
                 <p hidden>Drama Team Family is based at École Secondaire Rugabano, a public government-aided secondary school in Rugabano Sector, Karongi District, Western Province, Rwanda. Students who join the family are called Umufamiliye. The family is organized into cabin groups led by cabin leaders called Umukomite, under Père and Mère as grand cabin leaders.</p>
                 <p class="original-text">Guardians of Heaven, we are blessed partners. 💚</p>
 
                 <div class="hero-actions">
                     <a href="store.html" class="btn btn-primary" id="login" title="Login to drama team">Login</a>
                     <a href="meeting.html" class="btn btn-secondary" title="Join the live meeting">join meet</a>
+                    <button class="btn btn-secondary pwa-install-button" type="button" data-pwa-install hidden>Install App</button>
                 </div>
             </div>
         </section>
@@ -621,10 +631,10 @@
                     <p class="ongoing-event-dates" id="ongoingEventDates" hidden></p>
                     <div class="ongoing-treasurer">
                         <span class="ongoing-avatar" id="ongoingTreasurerAvatar"><span id="ongoingTreasurerInitials">?</span><img id="ongoingTreasurerPhoto" alt="" loading="lazy" hidden></span>
-                        <div class="ongoing-treasurer-copy"><span>Treasurer receiving MTN MoMo</span><strong id="ongoingTreasurerName"></strong><span id="ongoingTreasurerPhone"></span></div>
+                        <div class="ongoing-treasurer-copy"><span>receiving number</span><strong id="ongoingTreasurerName"></strong><span id="ongoingTreasurerPhone"></span></div>
                     </div>
                 </div>
-                <a class="btn btn-primary ongoing-event-button" href="contributions.html">Pay Money</a>
+                <a class="btn btn-primary ongoing-event-button" href="contributions.html">contribute</a>
             </div>
         </section>
 
@@ -634,18 +644,18 @@
                     <div class="meeting-live-copy">
                         <span class="meeting-live-dot" aria-hidden="true"></span>
                         <div>
-                            <h2 class="meeting-live-title">Live video call in progress</h2>
+                            <h2 class="meeting-live-title">meet call is in progress</h2>
                             <p class="meeting-live-detail" id="meetingLiveDetail" aria-live="polite"></p>
                         </div>
                     </div>
-                    <a class="btn btn-primary meeting-live-join" href="meeting.html">Join live meeting</a>
+                    <a class="btn btn-primary meeting-live-join" href="meeting.html">injira muri meet</a>
                 </div>
 
                 <div class="latest-header">
                     <div>
-                        <span class="latest-kicker">Fresh from the gallery</span>
+                        <span class="latest-kicker">niki gishya ?</span>
                         <h2 class="latest-title" id="latestTitle">Latest uploads</h2>
-                        <p class="latest-description">Recent photos and videos from Drama Team Family.</p>
+                        <p class="latest-description">recent from Drama Team Family.</p>
                     </div>
                     <div class="latest-controls" aria-label="Latest upload controls">
                         <button class="latest-arrow" id="latestPrevious" type="button" aria-label="Scroll to newer uploads" disabled>&lsaquo;</button>
@@ -658,15 +668,15 @@
                 </div>
 
                 <div class="latest-footer">
-                    <span id="latestHint">Newest first. Swipe left to see older uploads.</span>
-                    <a class="latest-view-all" href="store.html">View all uploads</a>
+                    <span id="latestHint">u can scroll reft</span>
+                    <a class="latest-view-all" href="store.html">view more</a>
                 </div>
             </div>
         </section>
     </main>
 
     <footer>
-        © 2026 Drama Team Family, ES Rugabano | Blessed Partners.
+        © 2026 Drama Team Family, ES Rugabano | Blessed Partners. · <a href="terms.html">Terms &amp; Conditions</a>
     </footer>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -706,81 +716,6 @@
                 return data.publicUrl;
             }
 
-            async function getVideoWatchUrl(fileKey) {
-                const response = await fetch(`${SUPABASE_URL}/functions/v1/get-upload-url`, {
-                    method: "POST",
-                    headers: {
-                        apikey: SUPABASE_PUBLISHABLE_KEY,
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({ action: "watch", fileKey })
-                });
-                const result = await response.json().catch(() => ({}));
-                if (!response.ok) {
-                    if (response.status >= 500) return null;
-                    throw new Error(result.error || `Could not check video (${response.status}).`);
-                }
-                return result.watchUrl;
-            }
-
-            async function checkVideoFromBrowser(fileKey) {
-                let url;
-                try {
-                    url = await getVideoWatchUrl(fileKey);
-                } catch (error) {
-                    console.warn("Could not check a recent video:", error);
-                    return error instanceof TypeError ? null : false;
-                }
-                if (!url) return null;
-
-                const controller = new AbortController();
-                const timeout = setTimeout(() => controller.abort(), 12000);
-                try {
-                    const response = await fetch(url, {
-                        headers: { Range: "bytes=0-0" },
-                        cache: "no-store",
-                        signal: controller.signal
-                    });
-                    try { await response.body?.cancel(); } catch { /* stop after response headers */ }
-                    return response.ok ? true : response.status >= 500 ? null : false;
-                } catch (error) {
-                    console.warn("Could not check a recent video:", error);
-                    return null;
-                } finally {
-                    clearTimeout(timeout);
-                }
-            }
-
-            async function validateLatestCards(client) {
-                const cards = Array.from(rail.querySelectorAll(".latest-card[data-media-kind]"));
-                let nextIndex = 0;
-                const worker = async () => {
-                    while (nextIndex < cards.length) {
-                        const card = cards[nextIndex++];
-                        let available = null;
-                        if (card.dataset.mediaKind === "Photo") {
-                            const controller = new AbortController();
-                            const timeout = setTimeout(() => controller.abort(), 10000);
-                            try {
-                                const response = await fetch(storageUrl(client, card.dataset.storagePath), {
-                                    method: "HEAD",
-                                    cache: "no-store",
-                                    signal: controller.signal
-                                });
-                                available = response.ok ? true : response.status >= 500 ? null : false;
-                            } catch { /* keep the card if the status request itself is unavailable */ }
-                            finally { clearTimeout(timeout); }
-                        } else {
-                            available = await checkVideoFromBrowser(card.dataset.fileKey);
-                        }
-                        if (available === false) card.remove();
-                    }
-                };
-
-                await Promise.all(Array.from({ length: Math.min(3, cards.length) }, worker));
-                requestAnimationFrame(updateScrollButtons);
-            }
-
             function formatUploadDate(value) {
                 const date = new Date(value);
                 if (Number.isNaN(date.getTime())) return "Recently uploaded";
@@ -793,10 +728,6 @@
                 card.href = "store.html";
                 card.setAttribute("role", "listitem");
                 card.setAttribute("aria-label", `${upload.kind}: ${upload.title}`);
-                card.dataset.mediaKind = upload.kind;
-                if (upload.storage_path) card.dataset.storagePath = upload.storage_path;
-                if (upload.file_key) card.dataset.fileKey = upload.file_key;
-
                 const media = document.createElement("div");
                 media.className = "latest-media";
 
@@ -806,15 +737,8 @@
                     image.alt = "";
                     image.loading = "lazy";
                     image.decoding = "async";
-                    image.dataset.originalUrl = storageUrl(client, upload.storage_path);
                     image.src = storageUrl(client, `${upload.storage_path}.thumb.webp`);
-                    image.addEventListener("error", () => {
-                        if (image.src !== image.dataset.originalUrl) {
-                            image.src = image.dataset.originalUrl;
-                        } else {
-                            image.remove();
-                        }
-                    }, { once: false });
+                    image.addEventListener("error", () => image.remove(), { once: true });
                     media.appendChild(image);
                 } else {
                     media.classList.add("latest-video-media");
@@ -866,15 +790,15 @@
 
                 const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
                 const [photoResult, videoResult] = await Promise.all([
-                    client.from("photos").select("file_name, storage_path, created_at").order("created_at", { ascending: false }).limit(5),
-                    client.from("videos").select("title, file_key, thumbnail_path, created_at").order("created_at", { ascending: false }).limit(5)
+                    client.from("photos").select("file_name, group_title, storage_path, created_at").order("created_at", { ascending: false }).limit(5),
+                    client.from("videos").select("title, group_title, thumbnail_path, created_at").order("created_at", { ascending: false }).limit(5)
                 ]);
 
                 const uploads = [];
                 if (!photoResult.error) {
                     (photoResult.data || []).forEach(photo => uploads.push({
                             kind: "Photo",
-                            title: photo.file_name || "Drama Team photo",
+                            title: String(photo.group_title || "").trim() || String(photo.file_name || "").trim() || "Drama Team photo",
                             storage_path: photo.storage_path,
                             created_at: photo.created_at
                         }));
@@ -884,8 +808,7 @@
                 if (!videoResult.error) {
                     (videoResult.data || []).forEach(video => uploads.push({
                         kind: "Video",
-                        title: video.title || "Drama Team video",
-                        file_key: video.file_key,
+                        title: String(video.group_title || "").trim() || String(video.title || "").trim() || "Drama Team video",
                         thumbnail_path: video.thumbnail_path,
                         created_at: video.created_at
                     }));
@@ -907,7 +830,6 @@
                     rail.appendChild(empty);
                 } else {
                     latest.forEach(upload => rail.appendChild(createUploadCard(client, upload)));
-                    window.setTimeout(() => validateLatestCards(client), 0);
                 }
 
                 requestAnimationFrame(updateScrollButtons);
@@ -1023,7 +945,7 @@
                         return;
                     }
 
-                    detail.textContent = `${count} ${count === 1 ? "person is" : "people are"} in the room now.`;
+                    detail.textContent = `${count} ${count === 1 ? "person is" : "people are"} in the meet now.`;
                     card.hidden = false;
                 } catch {
                     card.hidden = true;
@@ -1043,10 +965,6 @@
     <script>
         const password = "drama";
         localStorage.setItem('password', password);
-        let active = localStorage.getItem('active');
-        if (active === 'active') {
-            window.location.href = 'store.html';
-        }
     </script>
 </body>
 

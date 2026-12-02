@@ -61,9 +61,11 @@ async function signedS3CorsRequest(method, body = '') {
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
   const dateStamp = amzDate.slice(0, 8);
   const payloadHash = sha256(body);
+  const contentMd5 = createHash('md5').update(body).digest('base64');
   const contentType = 'application/xml';
-  const signedHeaders = 'content-type;host;x-amz-content-sha256;x-amz-date';
+  const signedHeaders = 'content-md5;content-type;host;x-amz-content-sha256;x-amz-date';
   const canonicalHeaders =
+    `content-md5:${contentMd5}\n` +
     `content-type:${contentType}\n` +
     `host:${url.host.toLowerCase()}\n` +
     `x-amz-content-sha256:${payloadHash}\n` +
@@ -94,6 +96,7 @@ async function signedS3CorsRequest(method, body = '') {
     method,
     headers: {
       Authorization: authorization,
+      'Content-MD5': contentMd5,
       'Content-Type': contentType,
       'X-Amz-Content-Sha256': payloadHash,
       'X-Amz-Date': amzDate
@@ -115,7 +118,13 @@ function tagValues(xml, tagName) {
     .map(match => match[1].trim().replaceAll('&amp;', '&').replaceAll('&lt;', '<').replaceAll('&gt;', '>'));
 }
 
-const requiredS3Origins = ['http://127.0.0.1:5500', 'https://*'];
+const requiredS3Origins = [
+  'http://127.0.0.1:5500',
+  'http://localhost:5500',
+  'http://127.0.0.1:8888',
+  'http://localhost:8888',
+  'https://*'
+];
 const requiredS3Methods = ['PUT', 'GET', 'POST', 'HEAD'];
 
 function hasRequiredS3CorsRule(xml) {

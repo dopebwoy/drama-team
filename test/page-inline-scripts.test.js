@@ -21,3 +21,16 @@ for (const page of pages) {
     }
   });
 }
+
+test('Latest upload cards prefer upload titles and only request lazy thumbnails', async () => {
+  const html = await readFile(path.join(projectRoot, 'index.html'), 'utf8');
+  assert.match(html, /select\("file_name, group_title, storage_path, created_at"\)/);
+  assert.match(html, /select\("title, group_title, thumbnail_path, created_at"\)/);
+  assert.match(html, /photo\.group_title \|\| ""\)\.trim\(\) \|\| String\(photo\.file_name/);
+  assert.match(html, /video\.group_title \|\| ""\)\.trim\(\) \|\| String\(video\.title/);
+  assert.match(html, /image\.src = storageUrl\(client, `\$\{upload\.storage_path\}\.thumb\.webp`\)/);
+  assert.match(html, /image\.src = storageUrl\(client, upload\.thumbnail_path\)/);
+  assert.match(html, /image\.loading = "lazy"/);
+  assert.match(html, /image\.decoding = "async"/);
+  assert.doesNotMatch(html, /dataset\.originalUrl|validateLatestCards|getVideoWatchUrl/);
+});

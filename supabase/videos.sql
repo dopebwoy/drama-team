@@ -71,6 +71,8 @@ create index if not exists videos_group_title_created_at_idx
 
 alter table public.videos enable row level security;
 grant select, insert on table public.videos to anon, authenticated;
+revoke update on table public.videos from anon, authenticated;
+grant update (thumbnail_path) on table public.videos to anon, authenticated;
 
 create policy "Public can view videos"
   on public.videos for select
@@ -87,3 +89,10 @@ create policy "Public can add videos"
     and (file_hash is null or file_hash ~ '^[0-9a-f]{64}$')
     and (thumbnail_path is null or thumbnail_path like 'video-thumbnails/%')
   );
+
+drop policy if exists "Public can update video thumbnails" on public.videos;
+create policy "Public can update video thumbnails"
+  on public.videos for update
+  to anon, authenticated
+  using (thumbnail_path is null)
+  with check (thumbnail_path ~ '^video-thumbnails/[0-9a-f-]{36}\.webp$');

@@ -31,6 +31,10 @@
     button { color:#111; background:var(--gold); border:0; font-weight:700; cursor:pointer }
     button.secondary { color:var(--text); background:#27313b; border:1px solid #46515d }
     button:disabled { opacity:.55; cursor:wait }
+    .meeting-leaders { display:flex; align-items:center; gap:12px; margin:16px 0 10px; padding:11px 14px; border:1px solid #53645f; border-radius:11px; background:linear-gradient(110deg,#162622,#1a2228 72%); }
+    .meeting-leaders-title { flex:0 0 auto; color:var(--gold); font-size:.82rem; font-weight:800; letter-spacing:.06em; text-transform:uppercase }
+    .meeting-leaders-names { color:var(--accent); font-weight:650 }
+    .meeting-leaders[data-empty="true"] .meeting-leaders-names { color:var(--muted); font-size:.9rem; font-weight:400 }
     #status { min-height:1.5em; color:var(--muted); margin:14px 0 }
     #status[data-kind="error"] { color:#ff9e9e }
     #status[data-kind="success"] { color:var(--accent) }
@@ -48,7 +52,7 @@
     .meeting-messages { display:grid; gap:5px; max-height:130px; overflow-y:auto; margin:8px 0; }
     .meeting-messages:empty { display:none }
     .meeting-message { margin:0; padding:7px 10px; border:1px solid #303943; border-radius:8px; background:#111820; color:var(--muted); font-size:.88rem }
-    @media(max-width:600px) { .shell { width:100%; padding:10px 0 } .panel { padding:16px 12px; border-radius:0; border-left:0; border-right:0 } .join-form>* { width:100% } .participants { grid-auto-rows:clamp(48px,14vw,80px); gap:6px; padding:6px; max-height:55vh } .participant { border-radius:7px } .participant-name { left:4px; bottom:4px; max-width:calc(100% - 8px); padding:3px 5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.68rem } }
+    @media(max-width:600px) { .shell { width:100%; padding:10px 0 } .panel { padding:16px 12px; border-radius:0; border-left:0; border-right:0 } .join-form>* { width:100% } .meeting-leaders { align-items:flex-start; flex-direction:column; gap:4px; padding:10px 12px } .participants { grid-auto-rows:clamp(48px,14vw,80px); gap:6px; padding:6px; max-height:55vh } .participant { border-radius:7px } .participant-name { left:4px; bottom:4px; max-width:calc(100% - 8px); padding:3px 5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.68rem } }
   </style>
 </head>
 <body>
@@ -63,6 +67,10 @@
         <input id="participantName" name="name" maxlength="80" autocomplete="name" placeholder="Your name" required>
         <button id="joinButton" type="submit">Join room</button>
       </form>
+      <aside id="meetingLeaders" class="meeting-leaders" data-empty="true" role="status" aria-live="polite">
+        <strong class="meeting-leaders-title">Meeting Leaders</strong>
+        <span id="meetingLeaderNames" class="meeting-leaders-names">No leaders assigned yet</span>
+      </aside>
       <p id="status" role="status" aria-live="polite">Checking LiveKit settings</p>
       <div id="roomControls" class="controls" hidden>
         <button id="micButton" type="button" class="secondary">Unmute microphone</button>
@@ -81,6 +89,8 @@
     const nameInput = document.getElementById('participantName');
     const joinButton = document.getElementById('joinButton');
     const statusEl = document.getElementById('status');
+    const meetingLeadersEl = document.getElementById('meetingLeaders');
+    const meetingLeaderNamesEl = document.getElementById('meetingLeaderNames');
     const participantsEl = document.getElementById('participants');
     const controls = document.getElementById('roomControls');
     const micButton = document.getElementById('micButton');
@@ -90,6 +100,7 @@
     let room;
     let isInRoom = false;
     let featuredIdentity = null;
+    let activeMeetingLeaders = [];
     const tiles = new Map();
     const attachedTracks = new WeakMap();
 
@@ -101,6 +112,33 @@
     function setStatus(message, kind = '') {
       statusEl.textContent = message;
       statusEl.dataset.kind = kind;
+    }
+
+    function displayMeetingLeaders(leaders) {
+      activeMeetingLeaders = leaders;
+      meetingLeadersEl.dataset.empty = String(leaders.length === 0);
+      meetingLeaderNamesEl.textContent = leaders.length
+        ? leaders.map(leader => leader.name || leader.identity).join(', ')
+        : 'No leaders assigned yet';
+    }
+
+    function syncMeetingLeaders(metadata, activeRoom) {
+      let roomState = {};
+      try { roomState = JSON.parse(metadata || '{}'); } catch { /* Ignore malformed room metadata. */ }
+      const activeIdentities = new Set();
+      if (activeRoom?.localParticipant?.identity) activeIdentities.add(activeRoom.localParticipant.identity);
+      for (const participant of activeRoom?.remoteParticipants?.values() || []) activeIdentities.add(participant.identity);
+      const seen = new Set();
+      const leaders = Array.isArray(roomState?.leaders) ? roomState.leaders.filter(leader => {
+        if (typeof leader?.identity !== 'string' || !activeIdentities.has(leader.identity) || seen.has(leader.identity)) return false;
+        seen.add(leader.identity);
+        return true;
+      }).map(leader => ({ identity: leader.identity, name: typeof leader.name === 'string' ? leader.name : leader.identity })) : [];
+      displayMeetingLeaders(leaders);
+    }
+
+    function removeDepartedMeetingLeader(identity) {
+      displayMeetingLeaders(activeMeetingLeaders.filter(leader => leader.identity !== identity));
     }
 
     function addMeetingMessage(message) {
@@ -240,6 +278,7 @@
     function handleRoomDisconnected(activeRoom) {
       isInRoom = false;
       clearRoomTiles(activeRoom);
+      displayMeetingLeaders([]);
       showEmptyRoom('You are not connected to the meeting.');
       if (room === activeRoom) room = undefined;
       controls.hidden = true;
@@ -257,6 +296,7 @@
       room = undefined;
       if (leavingRoom) await leavingRoom.disconnect().catch(() => {});
       clearRoomTiles(leavingRoom);
+      displayMeetingLeaders([]);
       showEmptyRoom('You left the meeting.');
       controls.hidden = true;
       form.hidden = false;
@@ -278,8 +318,8 @@
             name: nameInput.value.trim(),
             deviceId: localStorage.getItem('dtf_device_id'),
             deviceToken: localStorage.getItem('dtf_device_token'),
-            role: sessionStorage.getItem('dtm_manager_session') ? 'umukomite' : 'umufamiliye',
-            managerSessionToken: sessionStorage.getItem('dtm_manager_session')
+            role: (window.dtmManagerSessionToken?.() || localStorage.getItem('dtm_manager_session') || sessionStorage.getItem('dtm_manager_session')) ? 'umukomite' : 'umufamiliye',
+            managerSessionToken: window.dtmManagerSessionToken?.() || localStorage.getItem('dtm_manager_session') || sessionStorage.getItem('dtm_manager_session')
           })
         });
         const data = await response.json();
@@ -308,9 +348,14 @@
         });
         room.on(RoomEvent.ParticipantConnected, participant => {
           participantTile(participant);
+          syncMeetingLeaders(activeRoom.metadata, activeRoom);
           if (isInRoom) addMeetingMessage(`${participant.name || participant.identity} joined the meeting.`);
         });
-        room.on(RoomEvent.ParticipantDisconnected, participant => removeParticipant(participant));
+        room.on(RoomEvent.RoomMetadataChanged, metadata => syncMeetingLeaders(metadata, activeRoom));
+        room.on(RoomEvent.ParticipantDisconnected, participant => {
+          removeParticipant(participant);
+          removeDepartedMeetingLeader(participant.identity);
+        });
         room.on(RoomEvent.Disconnected, () => {
           handleRoomDisconnected(activeRoom);
         });
@@ -319,6 +364,7 @@
         setStatus('Connecting to LiveKit\u2026');
         await room.connect(data.serverUrl, data.token);
         isInRoom = true;
+        syncMeetingLeaders(activeRoom.metadata, activeRoom);
         participantTile(room.localParticipant);
         setFeaturedParticipant(room.localParticipant.identity);
         for (const participant of room.remoteParticipants.values()) {
@@ -343,6 +389,7 @@
           await failedRoom.disconnect().catch(() => {});
           clearRoomTiles(failedRoom);
         }
+        displayMeetingLeaders([]);
         showEmptyRoom('No one is live. Join to start.');
         controls.hidden = true;
         form.hidden = false;

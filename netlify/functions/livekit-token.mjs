@@ -1,6 +1,7 @@
 import { AccessToken } from 'livekit-server-sdk';
 import { randomUUID } from 'node:crypto';
 import { verifyManagerSession } from '../manager-session.mjs';
+import { localCorsPreflight, withLocalCors } from '../local-dev.mjs';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -23,7 +24,7 @@ function getConfig() {
   return { serverUrl, apiKey, apiSecret, roomName, validServerUrl };
 }
 
-export default async function handler(request) {
+async function handleLivekitTokenRequest(request) {
   const config = getConfig();
   const configured = Boolean(config.validServerUrl && config.apiKey && config.apiSecret);
 
@@ -67,7 +68,7 @@ export default async function handler(request) {
   if (deviceState.bannedFromMeet) return json({ error: 'This device is permanently banned from live meetings.' }, 403);
   let managerSession = null;
   if (requestedRole === 'umukomite') {
-    try { managerSession = verifyManagerSession(body?.managerSessionToken); }
+    try { managerSession = await verifyManagerSession(body?.managerSessionToken); }
     catch { return json({ error: 'Manager sign-in is not configured on the server.' }, 503); }
   }
   if (requestedRole === 'umukomite' && !managerSession) {
@@ -86,7 +87,7 @@ export default async function handler(request) {
     const accessToken = new AccessToken(config.apiKey, config.apiSecret, {
       identity,
       name,
-      metadata: JSON.stringify({ role }),
+      metadata: JSON.stringify({ role, deviceId }),
       ttl: '10m'
     });
     accessToken.addGrant({
@@ -101,4 +102,10 @@ export default async function handler(request) {
     console.error('LiveKit token creation failed:', error);
     return json({ error: 'The server could not create a LiveKit room token. Check the server-side API credentials.' }, 500);
   }
+}
+
+export default async function handler(request) {
+  const preflight = localCorsPreflight(request);
+  if (preflight) return preflight;
+  return withLocalCors(await handleLivekitTokenRequest(request), request);
 }

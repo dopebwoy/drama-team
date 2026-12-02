@@ -8,3 +8,5 @@ dev-secret.html
 .env
 .env.*
 !.env.example
+
+Drama Team-win32-x64/

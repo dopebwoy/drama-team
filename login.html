@@ -57,6 +57,22 @@
             width: min(92vw, 460px);
         }
 
+        .site-footer {
+            margin-top: 14px;
+            color: var(--muted);
+            font-size: 0.82rem;
+            text-align: center;
+        }
+
+        .site-footer a {
+            color: var(--muted);
+            text-decoration: underline;
+            text-decoration-color: rgba(230, 201, 137, 0.45);
+            text-underline-offset: 3px;
+        }
+
+        .site-footer a:hover { color: var(--gold); }
+
         .login-card {
             background: var(--card-bg);
             border: 1px solid var(--border);
@@ -184,6 +200,19 @@
             box-shadow: none;
         }
 
+        .pwa-install-button {
+            width: 100%;
+            margin-top: 10px;
+            border: 1px solid rgba(230, 201, 137, 0.55);
+            border-radius: 12px;
+            background: rgba(230, 201, 137, 0.1);
+            color: var(--gold-strong);
+            padding: 13px 18px;
+            font-size: 1rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
         .status-text {
             margin-top: 16px;
             text-align: center;
@@ -238,7 +267,7 @@
             <form id="loginForm">
                 <div>
                     <label for="name">Your name</label>
-                    <input type="text" id="name" placeholder="Enter your name" required>
+                    <input type="text" id="name" placeholder="Enter your name" maxlength="80" required>
                 </div>
 
                 <div>
@@ -254,8 +283,11 @@
                 <button type="submit" class="submit-btn">Continue</button>
             </form>
 
+            <button class="pwa-install-button" type="button" data-pwa-install hidden>Install App</button>
+
             <p class="status-text" id="loginStatus" role="status" aria-live="polite"> hitamo aho kwinjira neza</p>
         </div>
+        <footer class="site-footer"><a href="terms.html">Terms &amp; Conditions</a></footer>
     </div>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -388,8 +420,16 @@
             localStorage.setItem('status', JSON.stringify(status));
             localStorage.setItem('dtm_saved_name', name);
             localStorage.setItem('dtm_profile', JSON.stringify({ name, role, savedAt: new Date().toISOString() }));
-            if (role !== 'umukomite') sessionStorage.removeItem('dtm_manager_session');
-            recordLogin(name, role);
+            localStorage.setItem('name', name);
+            if (role !== 'umukomite') {
+                if (window.dtmClearManagerSession) window.dtmClearManagerSession();
+                else {
+                    localStorage.removeItem('dtm_manager_session');
+                    sessionStorage.removeItem('dtm_manager_session');
+                    localStorage.removeItem('dtm_manager_last_page');
+                }
+            }
+            await recordLogin(name, role);
             passInput.value = '';
 
             if (enableRemindersInput.checked) {
@@ -430,6 +470,9 @@
                     const device = await deviceResponse.json();
                     localStorage.setItem('dtf_device_token', device.token);
                     if (device.blocked) throw new Error('This device is blocked from the website.');
+                } else if (role === 'umukomite') {
+                    const result = await deviceResponse.json().catch(() => ({}));
+                    throw new Error(result.error || 'This device could not be updated for the manager login.');
                 }
             }
 
@@ -465,7 +508,7 @@
         loginForm.addEventListener('submit', async (e) => {
             e.preventDefault();
 
-            const name = nameInput.value.trim();
+            const name = nameInput.value.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80);
             const password = passInput.value.trim();
 
             if (!name || !password) {
@@ -491,9 +534,18 @@
                 });
                 const result = await response.json();
                 if (!response.ok) throw new Error(result.error || 'Could not sign in as Umukomite.');
-                sessionStorage.setItem('dtm_manager_session', result.sessionToken);
-                await finishLogin(name, 'umukomite', 'umukomite.html');
+                const managerName = typeof result.name === 'string' && result.name.trim() ? result.name : name;
+                localStorage.setItem('dtm_manager_session', result.sessionToken);
+                sessionStorage.removeItem('dtm_manager_session');
+                localStorage.setItem('dtm_manager_last_page', 'umukomite.html');
+                await finishLogin(managerName, 'umukomite', 'umukomite.html');
             } catch (error) {
+                if (window.dtmClearManagerSession) window.dtmClearManagerSession();
+                else {
+                    localStorage.removeItem('dtm_manager_session');
+                    sessionStorage.removeItem('dtm_manager_session');
+                    localStorage.removeItem('dtm_manager_last_page');
+                }
                 loginStatus.textContent = error.message;
                 loginStatus.dataset.kind = 'error';
             } }, 'Signing in...');

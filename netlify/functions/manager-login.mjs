@@ -1,4 +1,4 @@
-import { createManagerSession } from '../manager-session.mjs';
+import { createManagerSessionWithVersion } from '../manager-session.mjs';
 import { config, db } from '../contributions-api.mjs';
 import { timingSafeEqual } from 'node:crypto';
 
@@ -17,11 +17,17 @@ export default async function handler(request) {
   const name = typeof body?.name === 'string' ? body.name.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80) : '';
   const password = typeof body?.password === 'string' ? body.password : '';
   let expectedPassword = null;
+  let sessionVersion = 0;
   try {
     const cfg = config();
-    const rows = await db(cfg, 'site_settings', 'select=value&key=eq.umukomite_password&limit=1');
-    const stored = rows?.[0]?.value;
+    const rows = await db(cfg, 'site_settings', 'select=key,value&key=in.(umukomite_password,umukomite_session_version)');
+    const stored = rows?.find(row => row.key === 'umukomite_password')?.value;
     if (typeof stored === 'string' && stored.trim()) expectedPassword = stored;
+    const savedVersion = rows?.find(row => row.key === 'umukomite_session_version')?.value;
+    if (savedVersion !== undefined) {
+      sessionVersion = Number(savedVersion);
+      if (!Number.isSafeInteger(sessionVersion) || sessionVersion < 0) throw new Error('The manager session version setting is invalid.');
+    }
   } catch (error) {
     if (process.env.SUPABASE_URL?.trim() && process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()) {
       console.error('Could not read the configured Umukomite password:', error.message);
@@ -37,7 +43,7 @@ export default async function handler(request) {
   }
 
   try {
-    return json({ sessionToken: createManagerSession(name), expiresIn: 8 * 60 * 60 });
+    return json({ name, sessionToken: createManagerSessionWithVersion(name, 8 * 60 * 60, sessionVersion), expiresIn: 8 * 60 * 60 });
   } catch (error) {
     console.error('Could not issue manager session:', error.message);
     return json({ error: 'Manager sign-in could not be completed.' }, 503);

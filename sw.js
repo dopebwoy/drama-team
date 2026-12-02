@@ -1,14 +1,22 @@
-const CACHE_NAME = 'drama-team-shell-v3';
+const CACHE_NAME = 'drama-team-shell-v5';
 const APP_SHELL = [
   '/',
   '/index.html',
+  '/offline.html',
   '/about.html',
   '/contact.html',
   '/contributions.html',
   '/store.html',
   '/login.html',
+  '/meeting.html',
   '/404.html',
+  '/pwa.js',
+  '/sw.js',
+  '/guard.js',
   '/photos/logo.png',
+  '/photos/app-icon-192.png',
+  '/photos/app-icon-512.png',
+  '/photos/apple-touch-icon.png',
   '/site.webmanifest'
 ];
 
@@ -50,16 +58,22 @@ self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin || isFunctionRequest(url)) return;
+  if (/^\/downloads\/.*\.(?:apk|exe)$/i.test(url.pathname)) return;
 
   if (event.request.mode === 'navigate') {
-    event.respondWith(fetch(event.request).catch(async () => {
-      const cached = await caches.match(event.request, { ignoreSearch: true });
-      if (cached) return cached;
-      return new Response('You are offline. Reconnect and try again.', {
-        status: 503,
-        headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
-      });
-    }));
+    event.respondWith((async () => {
+      try { return await fetch(event.request); }
+      catch {
+        const cache = await caches.open(CACHE_NAME);
+        const cached = await cache.match(event.request, { ignoreSearch: true });
+        if (cached) return cached;
+        const offline = await cache.match('/offline.html');
+        return offline || new Response('You are offline. Reconnect and try again.', {
+          status: 503,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
+        });
+      }
+    })());
     return;
   }
 

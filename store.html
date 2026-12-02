@@ -471,6 +471,7 @@
             aspect-ratio: 16 / 9;
             display: block;
             background: #080a0d;
+            touch-action: manipulation;
         }
 
         .video-frame video {
@@ -480,31 +481,22 @@
             object-fit: contain;
         }
 
-        .video-view-button {
-            position: absolute;
-            top: 8px;
-            right: 8px;
-            z-index: 2;
-            border: 1px solid rgba(255, 255, 255, .45);
-            border-radius: 7px;
-            padding: 5px 9px;
-            background: rgba(13, 17, 23, .85);
-            color: white;
-            cursor: pointer;
-        }
-
         .video-load-button {
             position: absolute;
             top: 50%;
             left: 50%;
             z-index: 2;
             transform: translate(-50%, -50%);
+            display: grid;
+            place-items: center;
+            width: 48px;
+            height: 48px;
             border: 1px solid rgba(255, 255, 255, .55);
             border-radius: 999px;
-            padding: 10px 16px;
+            padding: 0 0 0 3px;
             background: rgba(13, 17, 23, .88);
             color: white;
-            font: inherit;
+            font: 20px/1 system-ui, sans-serif;
             cursor: pointer;
         }
 
@@ -512,6 +504,35 @@
             cursor: wait;
             opacity: .8;
         }
+
+        .video-preview-badge {
+            position: absolute;
+            inset: 0;
+            z-index: 1;
+            display: grid;
+            place-items: center;
+            color: #f3efe7;
+            font: 12px/1.2 system-ui, sans-serif;
+            pointer-events: none;
+        }
+
+        .video-preview-badge span {
+            padding: 7px 11px;
+            border: 1px solid rgba(255, 255, 255, .24);
+            border-radius: 999px;
+            background: rgba(13, 17, 23, .84);
+            color: #f3efe7;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .video-preview-badge[data-state="fallback"] span {
+            border-color: rgba(230, 201, 137, .55);
+            color: #fff2cf;
+        }
+
+        #thumbnailBackfillTool { max-width: 100%; }
+        #thumbnailBackfillButton { white-space: nowrap; }
+        #thumbnailBackfillStatus { color: var(--muted); font-size: 12px; }
 
         #videoUploadStatus {
             gap: 8px;
@@ -708,6 +729,11 @@
                     <button type="button" class="input-button" id="start-meeting-button" title="Start live meeting for drama team family">Start Meeting</button>
                 </div>
 
+                <div class="tool" id="thumbnailBackfillTool" hidden>
+                    <button type="button" class="input-button" id="thumbnailBackfillButton">Generate Missing Thumbnails (Temp)</button>
+                    <span id="thumbnailBackfillStatus" role="status" aria-live="polite"></span>
+                </div>
+
                 <div class="tool" id="sortControl">
                     <label for="sort">Sort</label>
                     <select id="sort">
@@ -758,6 +784,17 @@
     <script>
         document.addEventListener('DOMContentLoaded', () => {
 
+        const managerSessionToken = window.dtmManagerSessionToken?.() || localStorage.getItem("dtm_manager_session") || sessionStorage.getItem("dtm_manager_session");
+        function clearManagerSession() {
+            if (window.dtmClearManagerSession) {
+                window.dtmClearManagerSession();
+                return;
+            }
+            localStorage.removeItem("dtm_manager_session");
+            sessionStorage.removeItem("dtm_manager_session");
+            localStorage.removeItem("dtm_manager_last_page");
+        }
+
         localStorage.setItem('active','active')
          
         "use strict";
@@ -782,7 +819,7 @@
             document.getElementById("logout-button")?.addEventListener("click", () => {
                 localStorage.removeItem("active");
                 localStorage.removeItem("status");
-                sessionStorage.removeItem("dtm_manager_session");
+                clearManagerSession();
             });
             return;
         }
@@ -794,6 +831,9 @@
         const videoProgress = document.getElementById("videoProgress");
         const videoProgressText = document.getElementById("videoProgressText");
         const startMeetingButton = document.getElementById("start-meeting-button");
+        const thumbnailBackfillTool = document.getElementById("thumbnailBackfillTool");
+        const thumbnailBackfillButton = document.getElementById("thumbnailBackfillButton");
+        const thumbnailBackfillStatus = document.getElementById("thumbnailBackfillStatus");
         const container = document.getElementById("container");
         const videoContainer = document.getElementById("videoContainer");
         const photosTab = document.getElementById("photosTab");
@@ -817,6 +857,7 @@
 
         let galleryItems = [];
         let videoItems = [];
+        let videosLoaded = false;
         let displayedGalleryItems = [];
         let viewerMediaType = "photos";
         let viewerMediaIndex = 0;
@@ -891,7 +932,7 @@
             logoutButton.addEventListener("click", () => {
                 localStorage.removeItem("active");
                 localStorage.removeItem("status");
-                sessionStorage.removeItem("dtm_manager_session");
+                clearManagerSession();
             });
         }
 
@@ -1007,8 +1048,9 @@
             return thumbnail;
         }
 
-        function waitForVideoEvent(video, readyEvent, timeoutMs = 15000) {
+        function waitForVideoEvent(video, readyEvent, timeoutMs = 15000, isReady = () => false, trigger = null) {
             return new Promise((resolve, reject) => {
+                let timeout;
                 const cleanup = () => {
                     clearTimeout(timeout);
                     video.removeEventListener(readyEvent, onReady);
@@ -1022,38 +1064,64 @@
                     cleanup();
                     reject(new Error("This video format could not be previewed in this browser."));
                 };
-                const timeout = setTimeout(() => {
+                timeout = setTimeout(() => {
                     cleanup();
                     reject(new Error("Timed out while preparing the video preview."));
                 }, timeoutMs);
+                if (isReady()) {
+                    cleanup();
+                    resolve();
+                    return;
+                }
                 video.addEventListener(readyEvent, onReady, { once: true });
                 video.addEventListener("error", onError, { once: true });
+                try { trigger?.(); }
+                catch (error) {
+                    cleanup();
+                    reject(error);
+                }
             });
         }
 
-        async function createVideoThumbnail(file) {
-            const objectUrl = URL.createObjectURL(file);
+        async function createVideoThumbnailFromSource(source, crossOrigin = false) {
             const video = document.createElement("video");
-            video.preload = "metadata";
+            video.preload = "auto";
             video.muted = true;
             video.playsInline = true;
+            if (crossOrigin) video.crossOrigin = "anonymous";
+            let duration = null;
 
             try {
-                const metadataReady = waitForVideoEvent(video, "loadedmetadata");
-                video.src = objectUrl;
+                const metadataReady = waitForVideoEvent(
+                    video,
+                    "loadedmetadata",
+                    15000,
+                    () => video.readyState >= HTMLMediaElement.HAVE_METADATA
+                );
+                video.src = source;
                 video.load();
                 await metadataReady;
-                if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
-                    const firstFrameReady = waitForVideoEvent(video, "loadeddata");
-                    await firstFrameReady;
-                }
+                if (Number.isFinite(video.duration) && video.duration > 0) duration = video.duration;
+                await waitForVideoEvent(
+                    video,
+                    "loadeddata",
+                    15000,
+                    () => video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+                );
 
-                const targetTime = Number.isFinite(video.duration) && video.duration > 0
-                    ? Math.min(1, video.duration / 2)
+                const targetTime = Number.isFinite(duration) && duration > 0
+                    ? Math.min(1, duration * 0.1)
                     : 0;
                 if (targetTime > 0) {
-                    video.currentTime = targetTime;
-                    await waitForVideoEvent(video, "seeked");
+                    await waitForVideoEvent(video, "seeked", 15000, () => false, () => {
+                        video.currentTime = targetTime;
+                    });
+                    await waitForVideoEvent(
+                        video,
+                        "loadeddata",
+                        15000,
+                        () => video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+                    );
                 }
 
                 if (!video.videoWidth || !video.videoHeight) {
@@ -1083,13 +1151,28 @@
                     height
                 );
 
-                const thumbnail = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.82));
+                const thumbnail = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", 0.82));
                 if (!thumbnail) throw new Error("Could not encode the video preview.");
-                return thumbnail;
+                return { thumbnail, duration };
+            } catch (error) {
+                if (!Number.isFinite(duration) && Number.isFinite(video.duration) && video.duration > 0) {
+                    duration = video.duration;
+                }
+                error.videoDuration = duration;
+                throw error;
             } finally {
                 video.pause();
                 video.removeAttribute("src");
                 video.load();
+            }
+        }
+
+        async function createVideoThumbnail(file) {
+            const objectUrl = URL.createObjectURL(file);
+            try {
+                const result = await createVideoThumbnailFromSource(objectUrl);
+                return result.thumbnail;
+            } finally {
                 URL.revokeObjectURL(objectUrl);
             }
         }
@@ -1390,16 +1473,23 @@
                 renderVideos([]);
                 const empty = videoContainer.querySelector(".gallery-empty");
                 if (empty) empty.textContent = "The gallery database setup is not ready yet. Apply supabase/gallery-groups.sql, then reload this page.";
-                return;
+                return false;
             }
 
             const records = data || [];
             videoItems = records;
+            videosLoaded = true;
             renderVideos(videoItems);
+            return true;
         }
 
         const playableVideoUrls = new Map();
         const pendingVideoUrlRequests = new Map();
+        const videoDurations = new Map();
+        const automaticThumbnailJobs = new Set();
+        const pendingThumbnailJobs = new Map();
+        const thumbnailQueue = [];
+        let thumbnailQueueRunning = false;
 
         async function getPlayableVideoUrl(fileKey) {
             const cached = playableVideoUrls.get(fileKey);
@@ -1436,6 +1526,232 @@
                 }
             }
         }
+
+        function formatVideoDuration(duration) {
+            if (!Number.isFinite(duration) || duration < 0) return "--:--";
+            const totalSeconds = Math.floor(duration);
+            const seconds = String(totalSeconds % 60).padStart(2, "0");
+            const minutes = Math.floor(totalSeconds / 60);
+            if (minutes >= 60) {
+                return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}:${seconds}`;
+            }
+            return `${String(minutes).padStart(2, "0")}:${seconds}`;
+        }
+
+        function updateVideoPreviewDisplay(videoId, thumbnailPath = null, duration = null, state = "fallback") {
+            const id = String(videoId);
+            if (Number.isFinite(duration) && duration > 0) videoDurations.set(id, duration);
+            const knownDuration = Number.isFinite(duration) ? duration : videoDurations.get(id);
+
+            for (const item of videoItems) {
+                if (String(item.id) === id && thumbnailPath) item.thumbnail_path = thumbnailPath;
+            }
+            videoContainer.querySelectorAll(".video-item").forEach(wrapper => {
+                if (wrapper.dataset.videoId !== id) return;
+                const player = wrapper.querySelector("video");
+                const badge = wrapper.querySelector(".video-preview-badge");
+                const badgeText = badge?.querySelector("span");
+                if (!badge || !badgeText) return;
+
+                if (thumbnailPath) {
+                    player.poster = getPublicUrl(thumbnailPath);
+                    badge.hidden = true;
+                    return;
+                }
+
+                player.removeAttribute("poster");
+                badge.dataset.state = state;
+                badgeText.textContent = state === "pending" ? "Preparing preview…" : formatVideoDuration(knownDuration);
+                badge.hidden = false;
+            });
+        }
+
+        async function saveVideoThumbnail(item, thumbnail) {
+            const thumbnailPath = `video-thumbnails/${crypto.randomUUID()}.webp`;
+            const { error: uploadError } = await supabaseClient.storage
+                .from(BUCKET_NAME)
+                .upload(thumbnailPath, thumbnail, {
+                    cacheControl: "31536000",
+                    contentType: "image/webp",
+                    upsert: false
+                });
+            if (uploadError) throw new Error(`Thumbnail upload failed: ${uploadError.message}`);
+
+            let update;
+            try {
+                update = await supabaseClient
+                    .from("videos")
+                    .update({ thumbnail_path: thumbnailPath })
+                    .eq("id", item.id)
+                    .is("thumbnail_path", null)
+                    .select("id, thumbnail_path")
+                    .maybeSingle();
+            } catch (error) {
+                await supabaseClient.storage.from(BUCKET_NAME).remove([thumbnailPath]).catch(() => {});
+                throw error;
+            }
+
+            if (update.error) {
+                await supabaseClient.storage.from(BUCKET_NAME).remove([thumbnailPath]).catch(() => {});
+                throw new Error(`Could not save the video thumbnail record: ${update.error.message}`);
+            }
+            if (!update.data?.thumbnail_path) {
+                await supabaseClient.storage.from(BUCKET_NAME).remove([thumbnailPath]).catch(() => {});
+                const { data: current, error: readError } = await supabaseClient
+                    .from("videos")
+                    .select("thumbnail_path")
+                    .eq("id", item.id)
+                    .maybeSingle();
+                if (readError || !current?.thumbnail_path) {
+                    throw new Error("The video thumbnail was generated but its record could not be updated.");
+                }
+                updateVideoPreviewDisplay(item.id, current.thumbnail_path);
+                return current.thumbnail_path;
+            }
+
+            updateVideoPreviewDisplay(item.id, update.data.thumbnail_path);
+            return update.data.thumbnail_path;
+        }
+
+        async function generateVideoThumbnail(item, maxAttempts = 2) {
+            const id = String(item.id);
+            let duration = videoDurations.get(id) ?? null;
+            for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+                try {
+                    const playbackUrl = await getPlayableVideoUrl(item.file_key);
+                    const result = await createVideoThumbnailFromSource(playbackUrl, true);
+                    if (Number.isFinite(result.duration) && result.duration > 0) {
+                        duration = result.duration;
+                        videoDurations.set(id, duration);
+                    }
+                    await saveVideoThumbnail(item, result.thumbnail);
+                    return { ok: true, duration };
+                } catch (error) {
+                    if (Number.isFinite(error.videoDuration) && error.videoDuration > 0) {
+                        duration = error.videoDuration;
+                        videoDurations.set(id, duration);
+                    }
+                    console.warn(`Video thumbnail attempt ${attempt}/${maxAttempts} failed for ${item.title || item.id}:`, error);
+                }
+            }
+            return { ok: false, duration };
+        }
+
+        function processThumbnailQueue() {
+            if (thumbnailQueueRunning) return;
+            thumbnailQueueRunning = true;
+            void (async () => {
+                while (thumbnailQueue.length) {
+                    const job = thumbnailQueue.shift();
+                    const id = String(job.item.id);
+                    updateVideoPreviewDisplay(id, null, videoDurations.get(id), "pending");
+                    const result = await generateVideoThumbnail(job.item, job.maxAttempts);
+                    if (!result.ok) updateVideoPreviewDisplay(id, null, result.duration, "fallback");
+                    job.resolve(result);
+                    if (pendingThumbnailJobs.get(id) === job.promise) pendingThumbnailJobs.delete(id);
+                }
+                thumbnailQueueRunning = false;
+            })().catch(error => {
+                console.error("Video thumbnail queue failed:", error);
+                thumbnailQueueRunning = false;
+            });
+        }
+
+        function queueVideoThumbnail(item, maxAttempts = 2) {
+            if (item.thumbnail_path) return Promise.resolve({ ok: true, duration: videoDurations.get(String(item.id)) ?? null });
+            const id = String(item.id);
+            const pending = pendingThumbnailJobs.get(id);
+            if (pending) return pending;
+
+            let resolve;
+            const promise = new Promise(done => { resolve = done; });
+            pendingThumbnailJobs.set(id, promise);
+            thumbnailQueue.push({ item, maxAttempts, promise, resolve });
+            updateVideoPreviewDisplay(id, null, videoDurations.get(id), "pending");
+            processThumbnailQueue();
+            return promise;
+        }
+
+        function scheduleAutomaticThumbnails(items) {
+            for (const item of items) {
+                const id = String(item.id);
+                if (item.thumbnail_path || automaticThumbnailJobs.has(id)) continue;
+                automaticThumbnailJobs.add(id);
+                void queueVideoThumbnail(item, 2);
+            }
+        }
+
+        async function verifyManagerSessionForBackfill() {
+            const sessionToken = managerSessionToken;
+            if (!sessionToken || !thumbnailBackfillTool || !thumbnailBackfillButton) return;
+            try {
+                const response = await fetch("/.netlify/functions/site-admin", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ action: "manager-state", sessionToken })
+                });
+                if (response.ok) thumbnailBackfillTool.hidden = false;
+            } catch (error) {
+                console.warn("Could not verify manager session for thumbnail backfill:", error);
+            }
+        }
+
+        if (thumbnailBackfillButton) {
+            thumbnailBackfillButton.addEventListener("click", async () => {
+                const sessionToken = managerSessionToken;
+                if (!sessionToken) {
+                    thumbnailBackfillTool.hidden = true;
+                    return;
+                }
+
+                thumbnailBackfillButton.disabled = true;
+                let completed = 0;
+                let generated = 0;
+                let failed = 0;
+                try {
+                    const sessionCheck = await fetch("/.netlify/functions/site-admin", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ action: "manager-state", sessionToken })
+                    });
+                    if (!sessionCheck.ok) {
+                        thumbnailBackfillTool.hidden = true;
+                        throw new Error("The manager session is no longer active. Sign in again to use this temporary tool.");
+                    }
+
+                    if (!videosLoaded) {
+                        thumbnailBackfillStatus.textContent = "Loading video list…";
+                        const loaded = await loadVideos();
+                        if (!loaded) throw new Error("Could not load the video list for thumbnail backfill.");
+                    }
+
+                    const missing = videoItems.filter(item => !item.thumbnail_path);
+                    if (!missing.length) {
+                        thumbnailBackfillStatus.textContent = "No videos are missing thumbnails.";
+                        return;
+                    }
+
+                    for (const item of missing) {
+                        thumbnailBackfillStatus.textContent = `Generating ${completed + 1}/${missing.length}: ${item.title || "Untitled video"}`;
+                        const currentJob = pendingThumbnailJobs.get(String(item.id));
+                        if (currentJob) await currentJob;
+                        const result = item.thumbnail_path
+                            ? { ok: true }
+                            : await queueVideoThumbnail(item, 2);
+                        if (result.ok && item.thumbnail_path) generated++;
+                        else if (!item.thumbnail_path) failed++;
+                        completed++;
+                    }
+                    thumbnailBackfillStatus.textContent = `${generated} generated; ${failed} could not be generated.`;
+                } catch (error) {
+                    thumbnailBackfillStatus.textContent = error.message || "Thumbnail backfill failed.";
+                } finally {
+                    thumbnailBackfillButton.disabled = false;
+                }
+            });
+        }
+
+        void verifyManagerSessionForBackfill();
 
         function hideVideoCard(item, wrapper) {
             const group = wrapper.closest(".media-group");
@@ -1476,6 +1792,19 @@
                     player.title = item.title || "Drama Team video";
                     player.preload = "none";
                     if (item.thumbnail_path) player.poster = getPublicUrl(item.thumbnail_path);
+
+                    const previewBadge = document.createElement("div");
+                    previewBadge.className = "video-preview-badge";
+                    previewBadge.dataset.state = item.thumbnail_path ? "ready" : "pending";
+                    previewBadge.hidden = Boolean(item.thumbnail_path);
+                    const previewBadgeText = document.createElement("span");
+                    previewBadgeText.textContent = item.thumbnail_path
+                        ? ""
+                        : videoDurations.has(String(item.id))
+                            ? formatVideoDuration(videoDurations.get(String(item.id)))
+                            : "Preparing preview…";
+                    previewBadge.append(previewBadgeText);
+
                     player.addEventListener("error", () => {
                         hideVideoCard(item, wrapper);
                         if (!videoItems.length) {
@@ -1494,21 +1823,16 @@
                     meta.className = "file-meta";
                     meta.textContent = new Date(item.created_at).toLocaleDateString();
 
-                    const viewButton = document.createElement("button");
-                    viewButton.type = "button";
-                    viewButton.className = "video-view-button";
-                    viewButton.textContent = "Open viewer";
-                    viewButton.setAttribute("aria-label", `Open ${item.title || "video"} in media viewer`);
-                    viewButton.addEventListener("click", () => openMediaViewer("videos", item));
-
                     const loadButton = document.createElement("button");
                     loadButton.type = "button";
                     loadButton.className = "video-load-button";
-                    loadButton.textContent = "Play video";
+                    loadButton.textContent = "▶";
                     loadButton.setAttribute("aria-label", `Play ${item.title || "video"}`);
+                    loadButton.title = `Play ${item.title || "video"}`;
                     loadButton.addEventListener("click", async () => {
                         loadButton.disabled = true;
-                        loadButton.textContent = "Loading video…";
+                        loadButton.textContent = "…";
+                        loadButton.setAttribute("aria-label", `Loading ${item.title || "video"}`);
                         try {
                             const url = await getPlayableVideoUrl(item.file_key);
                             if (!wrapper.isConnected) return;
@@ -1520,12 +1844,44 @@
                         } catch (error) {
                             console.error("Could not load video:", error);
                             loadButton.disabled = false;
-                            loadButton.textContent = "Try again";
+                            loadButton.textContent = "▶";
+                            loadButton.setAttribute("aria-label", `Retry ${item.title || "video"}`);
+                            loadButton.title = `Retry ${item.title || "video"}`;
                             showMessage("Could not load this video. Please try again.", "error");
                         }
                     });
 
-                    frame.append(player, loadButton, viewButton);
+                    let lastTouchTapAt = 0;
+                    let touchStart = null;
+                    const openViewer = () => {
+                        if (imageModal.classList.contains("hidden")) openMediaViewer("videos", item);
+                    };
+                    frame.addEventListener("dblclick", event => {
+                        if (event.target.closest("button")) return;
+                        event.preventDefault();
+                        openViewer();
+                    });
+                    frame.addEventListener("pointerdown", event => {
+                        if (event.pointerType !== "touch" || event.target.closest("button")) return;
+                        touchStart = { x: event.clientX, y: event.clientY, at: performance.now() };
+                    });
+                    frame.addEventListener("pointerup", event => {
+                        if (event.pointerType !== "touch" || !touchStart) return;
+                        const start = touchStart;
+                        touchStart = null;
+                        const moved = Math.hypot(event.clientX - start.x, event.clientY - start.y) > 18;
+                        if (moved || performance.now() - start.at > 500 || event.target.closest("button")) return;
+                        const now = performance.now();
+                        if (now - lastTouchTapAt <= 400) {
+                            lastTouchTapAt = 0;
+                            event.preventDefault();
+                            openViewer();
+                        } else {
+                            lastTouchTapAt = now;
+                        }
+                    });
+
+                    frame.append(player, previewBadge, loadButton);
                     info.append(name, meta);
                     wrapper.append(frame, info);
                     return wrapper;
@@ -1534,7 +1890,7 @@
                 populateMediaGroup(mediaGroup.content, groupCards);
                 videoContainer.appendChild(mediaGroup.group);
             }
-
+            scheduleAutomaticThumbnails(items);
         }
 
         function requestVideoUploadUrl(file, title, groupTitle) {
@@ -1637,12 +1993,12 @@
             let thumbnailPath = null;
             try {
                 const thumbnail = await createVideoThumbnail(file);
-                const candidatePath = `video-thumbnails/${crypto.randomUUID()}.jpg`;
+                const candidatePath = `video-thumbnails/${crypto.randomUUID()}.webp`;
                 const { error: thumbnailError } = await supabaseClient.storage
                     .from(BUCKET_NAME)
                     .upload(candidatePath, thumbnail, {
                         cacheControl: "31536000",
-                        contentType: "image/jpeg",
+                        contentType: "image/webp",
                         upsert: false
                     });
                 if (thumbnailError) throw thumbnailError;

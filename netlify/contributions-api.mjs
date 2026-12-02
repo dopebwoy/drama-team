@@ -121,8 +121,8 @@ export async function uploadTreasurerPhoto(cfg, dataUrl) {
   return `${cfg.url}/storage/v1/object/public/${TREASURER_PHOTO_BUCKET}/${objectName}`;
 }
 
-export function manager(request, body) {
-  return verifyManagerSession(body?.sessionToken || request.headers.get('authorization')?.replace(/^Bearer\s+/i, ''));
+export async function manager(request, body) {
+  return await verifyManagerSession(body?.sessionToken || request.headers.get('authorization')?.replace(/^Bearer\s+/i, ''));
 }
 
 export async function sitePaused(cfg) {

@@ -1,4 +1,6 @@
 import { verifyManagerSession } from '../manager-session.mjs';
+import { verifyDeviceToken } from '../contributions-api.mjs';
+import { authorizeB2, copyCurrentB2File, deleteB2FileVersions, getB2Config, uploadB2File } from '../b2-storage.mjs';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -18,25 +20,6 @@ function getSupabaseConfig() {
   const url = new URL(supabaseUrl);
   if (url.protocol !== 'https:') throw new Error('Supabase deletion endpoint must use HTTPS.');
   return { supabaseUrl: url.origin, serviceKey };
-}
-
-function getB2Config() {
-  const config = {
-    b2Endpoint: process.env.B2_ENDPOINT?.trim(),
-    b2Region: process.env.B2_REGION?.trim(),
-    b2Bucket: process.env.B2_BUCKET_NAME?.trim(),
-    b2KeyId: process.env.B2_KEY_ID?.trim(),
-    b2AppKey: process.env.B2_APP_KEY?.trim()
-  };
-  if (!config.b2Endpoint || !config.b2Region || !config.b2Bucket || !config.b2KeyId || !config.b2AppKey) {
-    throw new Error('Video deletion needs the B2 endpoint, region, bucket, and a standard application key in Netlify.');
-  }
-
-  const b2Endpoint = new URL(config.b2Endpoint);
-  if (b2Endpoint.protocol !== 'https:' || b2Endpoint.pathname !== '/') {
-    throw new Error('B2 endpoint must be an HTTPS S3 service URL without a bucket path.');
-  }
-  return { ...config, b2Endpoint: b2Endpoint.origin };
 }
 
 function responseMessage(payload, fallback) {
@@ -70,6 +53,66 @@ async function supabaseRequest(config, pathname, options = {}) {
   return payload;
 }
 
+async function countArchivedMediaSince(config, since, mediaType) {
+  const query = new URLSearchParams({ select: 'id', deleted_at: `gte.${since}` });
+  if (mediaType) query.set('media_type', `eq.${mediaType}`);
+  const authHeaders = config.serviceKey.startsWith('sb_secret_')
+    ? {}
+    : { Authorization: `Bearer ${config.serviceKey}` };
+  const response = await fetch(`${config.supabaseUrl}/rest/v1/deleted_media_archive?${query}`, {
+    method: 'HEAD',
+    headers: {
+      apikey: config.serviceKey,
+      ...authHeaders,
+      Prefer: 'count=exact',
+      Range: '0-0',
+      'Range-Unit': 'items'
+    }
+  });
+  if (!response.ok) throw new Error(`Archive count request failed (${response.status}).`);
+  const match = response.headers.get('content-range')?.match(/\/(\d+)$/);
+  if (!match) throw new Error('Archive count response did not include an exact total.');
+  return Number(match[1]);
+}
+
+async function updateMassDeleteAlert(config) {
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const [photoCount, totalCount] = await Promise.all([
+    countArchivedMediaSince(config, since, 'photo'),
+    countArchivedMediaSince(config, since)
+  ]);
+  if (photoCount < 100) return;
+  await supabaseRequest(config, '/rest/v1/site_settings?on_conflict=key&select=key,value', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify({
+      key: 'mass_delete_alert',
+      value: { photoCount, totalCount, triggeredAt: new Date().toISOString(), acknowledged: false }
+    })
+  });
+}
+
+async function resolveDeletedBy(config, body) {
+  const fallbackName = typeof body?.managerName === 'string'
+    ? body.managerName.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 80)
+    : '';
+  const deviceId = typeof body?.deviceId === 'string' ? body.deviceId : '';
+  if (/^[0-9a-f-]{36}$/i.test(deviceId) && verifyDeviceToken(deviceId, body?.deviceToken)) {
+    try {
+      const query = new URLSearchParams({ select: 'name,role', device_id: `eq.${deviceId}`, limit: '1' });
+      const rows = await supabaseRequest(config, `/rest/v1/device_registry?${query}`);
+      const device = Array.isArray(rows) ? rows[0] : null;
+      const registeredName = typeof device?.name === 'string'
+        ? device.name.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 80)
+        : '';
+      if (registeredName && device.role === 'umukomite') return registeredName;
+    } catch (error) {
+      console.warn('Could not resolve the gallery deleter from the device registry:', error.message);
+    }
+  }
+  return fallbackName || 'Umukomite (unknown device)';
+}
+
 async function removePhotoStorage(config, paths) {
   if (!paths.length) return;
   const response = await supabaseRequest(config, '/storage/v1/object/photos', {
@@ -79,121 +122,125 @@ async function removePhotoStorage(config, paths) {
   return response;
 }
 
-async function b2Request(apiUrl, path, token, body) {
-  const response = await fetch(`${apiUrl}${path}`, {
-    method: 'POST',
-    headers: {
-      Authorization: token,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(body)
-  });
-  const text = await response.text();
-  let payload = null;
-  try { payload = text ? JSON.parse(text) : null; } catch { /* handled below */ }
-  if (!response.ok) {
-    if (response.status === 401 || response.status === 403) {
-      throw new Error('Backblaze denied permanent deletion. The Netlify B2 key needs listFiles and deleteFiles for the videos/ prefix.');
-    }
-    throw new Error(responseMessage(payload, `Backblaze request failed (${response.status}).`));
-  }
-  return payload;
-}
-
-async function authorizeB2(config, fileKey) {
-  const basic = Buffer.from(`${config.b2KeyId}:${config.b2AppKey}`).toString('base64');
-  const response = await fetch('https://api.backblazeb2.com/b2api/v4/b2_authorize_account', {
-    headers: { Authorization: `Basic ${basic}` }
-  });
-  const text = await response.text();
-  let payload = null;
-  try { payload = text ? JSON.parse(text) : null; } catch { /* handled below */ }
-  if (!response.ok) {
-    throw new Error(responseMessage(payload, `Could not authorize the Backblaze key (${response.status}).`));
-  }
-
-  const storageApi = payload?.apiInfo?.storageApi;
-  const allowed = storageApi?.allowed;
-  const capabilities = allowed?.capabilities || [];
-  if (!capabilities.includes('listFiles') || !capabilities.includes('deleteFiles')) {
-    throw new Error('The Netlify B2 key needs listFiles and deleteFiles capabilities, scoped to the videos/ prefix.');
-  }
-
-  const allowedBuckets = Array.isArray(allowed.buckets) ? allowed.buckets : [];
-  let bucket = allowedBuckets.find(item => item.name === config.b2Bucket);
-  if (!bucket && allowedBuckets.length === 1 && !allowedBuckets[0].name) {
-    // B2 can hide the restricted bucket's name when the key lacks listBuckets.
-    bucket = allowedBuckets[0];
-  }
-  if (!bucket && capabilities.includes('listBuckets')) {
-    const listed = await b2Request(storageApi.apiUrl, '/b2api/v4/b2_list_buckets', payload.authorizationToken, {
-      accountId: payload.accountId,
-      bucketName: config.b2Bucket
-    });
-    bucket = (listed.buckets || []).find(item => item.bucketName === config.b2Bucket);
-  }
-  if (!(bucket?.id || bucket?.bucketId)) {
-    throw new Error('The Netlify B2 key must be scoped to the configured bucket, or include listBuckets so its bucket ID can be resolved.');
-  }
-  if (allowed.namePrefix && !fileKey.startsWith(allowed.namePrefix)) {
-    throw new Error('The Netlify B2 key prefix does not allow this video file. Scope it to videos/ to manage the gallery.');
-  }
-
+function supabaseStorageHeaders(config) {
   return {
-    apiUrl: storageApi.apiUrl,
-    token: payload.authorizationToken,
-    bucketId: bucket.id || bucket.bucketId
+    apikey: config.serviceKey,
+    ...(config.serviceKey.startsWith('sb_secret_') ? {} : { Authorization: `Bearer ${config.serviceKey}` })
   };
 }
 
-async function deleteB2FileVersions(config, fileKey) {
-  const auth = await authorizeB2(config, fileKey);
-  const versions = [];
-  let startFileName = fileKey;
-  let startFileId;
-  const seenCursors = new Set();
-
-  for (let page = 0; page < 100; page++) {
-    const body = {
-      bucketId: auth.bucketId,
-      prefix: fileKey,
-      startFileName,
-      maxFileCount: 1000
-    };
-    if (startFileId) body.startFileId = startFileId;
-
-    const listed = await b2Request(auth.apiUrl, '/b2api/v4/b2_list_file_versions', auth.token, body);
-    for (const version of listed.files || []) {
-      if (version.fileName === fileKey && version.fileId) versions.push(version);
-    }
-
-    if (!listed.nextFileName || listed.nextFileName !== fileKey || !listed.nextFileId) break;
-    const cursor = `${listed.nextFileName}\n${listed.nextFileId}`;
-    if (seenCursors.has(cursor)) throw new Error('Backblaze returned a repeated file-version cursor; deletion stopped safely.');
-    seenCursors.add(cursor);
-    startFileName = listed.nextFileName;
-    startFileId = listed.nextFileId;
-    if (page === 99) throw new Error('This B2 object has too many versions to safely delete in one request.');
+function encodeStoragePath(storagePath) {
+  if (typeof storagePath !== 'string' || !storagePath || storagePath.startsWith('/') || storagePath.split('/').some(part => !part || part === '.' || part === '..')) {
+    throw new Error('The photo has an invalid Supabase Storage path; its record was kept.');
   }
+  return storagePath.split('/').map(encodeURIComponent).join('/');
+}
 
-  for (const version of versions) {
-    await b2Request(auth.apiUrl, '/b2api/v4/b2_delete_file_version', auth.token, {
-      fileName: fileKey,
-      fileId: version.fileId
-    });
+async function downloadPhotoStorage(config, storagePath, { optional = false } = {}) {
+  const response = await fetch(`${config.supabaseUrl}/storage/v1/object/photos/${encodeStoragePath(storagePath)}`, {
+    headers: supabaseStorageHeaders(config)
+  });
+  if (optional && response.status === 404) return null;
+  if (!response.ok) {
+    throw new Error(`Could not download a photo archive file from Supabase Storage (${response.status}).`);
+  }
+  const bytes = Buffer.from(await response.arrayBuffer());
+  return {
+    bytes,
+    contentType: response.headers.get('content-type')?.split(';')[0]?.trim() || 'application/octet-stream'
+  };
+}
+
+async function insertArchiveRecord(config, record) {
+  const inserted = await supabaseRequest(config, '/rest/v1/deleted_media_archive?select=id', {
+    method: 'POST',
+    headers: { Prefer: 'return=representation' },
+    body: JSON.stringify(record)
+  });
+  if (!Array.isArray(inserted) || !inserted.length) throw new Error('The deleted media archive record was not saved.');
+  return inserted[0];
+}
+
+async function findExistingArchive(config, mediaType, originalId) {
+  const query = new URLSearchParams({
+    select: 'id,b2_media_key,b2_thumb_key,deleted_by',
+    media_type: `eq.${mediaType}`,
+    original_id: `eq.${originalId}`,
+    order: 'deleted_at.desc',
+    limit: '1'
+  });
+  const rows = await supabaseRequest(config, `/rest/v1/deleted_media_archive?${query}`);
+  return Array.isArray(rows) ? rows[0] || null : null;
+}
+
+async function recordArchiveDeleterIfMissing(config, archive, deletedBy) {
+  if (!archive?.id || archive.deleted_by || !deletedBy) return;
+  const query = new URLSearchParams({ id: `eq.${archive.id}`, deleted_by: 'is.null' });
+  await supabaseRequest(config, `/rest/v1/deleted_media_archive?${query}`, {
+    method: 'PATCH',
+    headers: { Prefer: 'return=minimal' },
+    body: JSON.stringify({ deleted_by: deletedBy })
+  });
+}
+
+async function cleanupArchiveFiles(auth, keys) {
+  for (const key of keys.filter(Boolean)) {
+    try { await deleteB2FileVersions(auth, key); }
+    catch (error) { console.warn('Could not clean up an incomplete B2 archive upload:', error.message); }
   }
 }
 
-async function deletePhoto(config, id, { skipStorage = false } = {}) {
-  const query = new URLSearchParams({ select: 'id,storage_path', id: `eq.${id}` });
+async function deletePhoto(config, auth, id, { skipStorage = false, deletedBy } = {}) {
+  const query = new URLSearchParams({ select: 'id,file_name,group_title,storage_path,uploaded_by,file_size,created_at', id: `eq.${id}` });
   const rows = await supabaseRequest(config, `/rest/v1/photos?${query}`);
   const photo = Array.isArray(rows) ? rows[0] : null;
   if (!photo) return;
 
-  const paths = photo.storage_path
-    ? [photo.storage_path, `${photo.storage_path}.thumb.webp`]
-    : [];
-  if (!skipStorage) await removePhotoStorage(config, paths);
+  const existingArchive = await findExistingArchive(config, 'photo', String(photo.id));
+  await recordArchiveDeleterIfMissing(config, existingArchive, deletedBy);
+  const original = existingArchive || !photo.storage_path
+    ? null
+    : await downloadPhotoStorage(config, photo.storage_path, { optional: skipStorage });
+  if (!original && !skipStorage) throw new Error('The original photo is unavailable in Supabase Storage; its record was kept.');
+  const thumbnailPath = `${photo.storage_path}.thumb.webp`;
+  const thumbnail = existingArchive || !photo.storage_path ? null : await downloadPhotoStorage(config, thumbnailPath, { optional: true });
+  let archived = existingArchive;
+  if (!archived) {
+    const archiveId = crypto.randomUUID();
+    const mediaKey = original ? `deleted-archive/photos/${archiveId}/original` : null;
+    const thumbKey = thumbnail ? `deleted-archive/photos/${archiveId}/thumbnail.webp` : null;
+    const uploadedKeys = [];
+    try {
+      if (original) {
+        uploadedKeys.push(mediaKey);
+        await uploadB2File(auth, mediaKey, original.bytes, original.contentType);
+      }
+      if (thumbnail) {
+        uploadedKeys.push(thumbKey);
+        await uploadB2File(auth, thumbKey, thumbnail.bytes, thumbnail.contentType);
+      }
+      archived = await insertArchiveRecord(config, {
+        id: archiveId,
+        media_type: 'photo',
+        original_id: String(photo.id),
+        title: photo.file_name || null,
+        group_title: photo.group_title || null,
+        uploader_name: photo.uploaded_by || null,
+        deleted_by: deletedBy || 'Umukomite (unknown device)',
+        b2_media_key: mediaKey,
+        b2_thumb_key: thumbKey,
+        mime_type: original?.contentType || null,
+        file_size: original ? original.bytes.length : (Number(photo.file_size) > 0 ? Number(photo.file_size) : null),
+        original_created_at: photo.created_at || null
+      });
+    } catch (error) {
+      await cleanupArchiveFiles(auth, uploadedKeys);
+      throw error;
+    }
+  }
+
+  const paths = photo.storage_path ? [photo.storage_path, thumbnailPath] : [];
+  await removePhotoStorage(config, paths);
 
   const deleteQuery = new URLSearchParams({ id: `eq.${id}`, select: 'id' });
   const deleted = await supabaseRequest(config, `/rest/v1/photos?${deleteQuery}`, {
@@ -205,8 +252,8 @@ async function deletePhoto(config, id, { skipStorage = false } = {}) {
   }
 }
 
-async function deleteVideo(config, id) {
-  const query = new URLSearchParams({ select: 'id,file_key,thumbnail_path', id: `eq.${id}` });
+async function deleteVideo(config, auth, id, { deletedBy } = {}) {
+  const query = new URLSearchParams({ select: 'id,title,group_title,file_key,thumbnail_path,created_at', id: `eq.${id}` });
   const rows = await supabaseRequest(config, `/rest/v1/videos?${query}`);
   const video = Array.isArray(rows) ? rows[0] : null;
   if (!video) return;
@@ -214,10 +261,48 @@ async function deleteVideo(config, id) {
     throw new Error('The video has an invalid B2 file key; its record was kept.');
   }
 
-  await deleteB2FileVersions(config, video.file_key);
-  if (typeof video.thumbnail_path === 'string' && /^video-thumbnails\/[0-9a-f-]{36}\.jpg$/i.test(video.thumbnail_path)) {
-    await removePhotoStorage(config, [video.thumbnail_path]);
+  const validThumbnailPath = typeof video.thumbnail_path === 'string' && /^video-thumbnails\/[0-9a-f-]{36}\.(?:jpg|webp)$/i.test(video.thumbnail_path)
+    ? video.thumbnail_path
+    : null;
+  const existingArchive = await findExistingArchive(config, 'video', String(video.id));
+  await recordArchiveDeleterIfMissing(config, existingArchive, deletedBy);
+  let archived = existingArchive;
+  if (!archived) {
+    const archiveId = crypto.randomUUID();
+    const extension = video.file_key.match(/\.([a-z0-9]{1,10})$/i)?.[1]?.toLowerCase() || 'bin';
+    const mediaKey = `deleted-archive/videos/${archiveId}/original.${extension}`;
+    const thumbKey = validThumbnailPath ? `deleted-archive/thumbs/${archiveId}.${validThumbnailPath.split('.').pop().toLowerCase()}` : null;
+    const uploadedKeys = [];
+    try {
+      uploadedKeys.push(mediaKey);
+      const copied = await copyCurrentB2File(auth, video.file_key, mediaKey);
+      const thumbnail = validThumbnailPath ? await downloadPhotoStorage(config, validThumbnailPath, { optional: true }) : null;
+      if (thumbnail) {
+        uploadedKeys.push(thumbKey);
+        await uploadB2File(auth, thumbKey, thumbnail.bytes, thumbnail.contentType);
+      }
+      archived = await insertArchiveRecord(config, {
+        id: archiveId,
+        media_type: 'video',
+        original_id: String(video.id),
+        title: video.title || null,
+        group_title: video.group_title || null,
+        uploader_name: null,
+        deleted_by: deletedBy || 'Umukomite (unknown device)',
+        b2_media_key: mediaKey,
+        b2_thumb_key: thumbnail ? thumbKey : null,
+        mime_type: copied?.sourceContentType || copied?.contentType || 'application/octet-stream',
+        file_size: Number.isSafeInteger(Number(copied?.sourceContentLength)) ? Number(copied.sourceContentLength) : null,
+        original_created_at: video.created_at || null
+      });
+    } catch (error) {
+      await cleanupArchiveFiles(auth, uploadedKeys);
+      throw error;
+    }
   }
+
+  await deleteB2FileVersions(auth, video.file_key);
+  if (validThumbnailPath) await removePhotoStorage(config, [validThumbnailPath]);
 
   const deleteQuery = new URLSearchParams({ id: `eq.${id}`, select: 'id' });
   const deleted = await supabaseRequest(config, `/rest/v1/videos?${deleteQuery}`, {
@@ -236,7 +321,7 @@ export default async function handler(request) {
   try { body = await request.json(); }
   catch { return json({ error: 'Request body must be valid JSON.' }, 400); }
 
-  if (!verifyManagerSession(body?.sessionToken)) {
+  if (!await verifyManagerSession(body?.sessionToken)) {
     return json({ error: 'A valid Umukomite sign-in is required.' }, 401);
   }
 
@@ -251,19 +336,27 @@ export default async function handler(request) {
   }
 
   let config;
+  let b2Config;
+  let b2Auth;
   try {
     config = getSupabaseConfig();
-    if (mediaType === 'video') config = { ...config, ...getB2Config() };
+    b2Config = getB2Config();
+    b2Auth = await authorizeB2(b2Config, {
+      requiredCapabilities: ['listFiles', 'readFiles', 'writeFiles', 'deleteFiles']
+    });
   }
   catch (error) { return json({ error: error.message }, 503); }
 
+  const deletedBy = await resolveDeletedBy(config, body);
   const deletedIds = [];
   const failed = [];
   for (const id of ids) {
     try {
-      if (mediaType === 'photo') await deletePhoto(config, id, { skipStorage: body.skipStorage === true });
-      else await deleteVideo(config, id);
+      if (mediaType === 'photo') await deletePhoto(config, b2Auth, id, { skipStorage: body.skipStorage === true, deletedBy });
+      else await deleteVideo(config, b2Auth, id, { deletedBy });
       deletedIds.push(id);
+      try { await updateMassDeleteAlert(config); }
+      catch (error) { console.warn('Could not update the developer mass-deletion alert:', error.message); }
     } catch (error) {
       console.error(`Gallery ${mediaType} deletion failed:`, error.message);
       failed.push({ id, error: error.message || 'Could not delete this item.' });

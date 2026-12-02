@@ -6,6 +6,27 @@
 [functions]
   node_bundler = "esbuild"
 
+# Android App Links verification must be served as JSON from this exact path.
+[[headers]]
+  for = "/.well-known/assetlinks.json"
+  [headers.values]
+    Content-Type = "application/json; charset=utf-8"
+    X-Content-Type-Options = "nosniff"
+
+[[headers]]
+  for = "/downloads/*.apk"
+  [headers.values]
+    Content-Type = "application/vnd.android.package-archive"
+    Content-Disposition = "attachment"
+    X-Content-Type-Options = "nosniff"
+
+[[headers]]
+  for = "/downloads/*.exe"
+  [headers.values]
+    Content-Type = "application/vnd.microsoft.portable-executable"
+    Content-Disposition = "attachment"
+    X-Content-Type-Options = "nosniff"
+
 # Local-only files are ignored by Git and explicitly return 404 on Netlify.
 [[redirects]]
   from = "/dev-secret.html"
@@ -28,3 +49,6 @@
 [dev]
   publish = "."
   functions = "netlify/functions"
+
+[context.dev.environment]
+  DTM_LOCAL_DEV = "true"

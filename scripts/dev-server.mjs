@@ -10,6 +10,7 @@ try {
 } catch (error) {
   if (error.code !== 'ENOENT') throw error;
 }
+process.env.DTM_LOCAL_DEV = 'true';
 
 const contentTypes = {
   '.html': 'text/html; charset=utf-8',
@@ -17,6 +18,8 @@ const contentTypes = {
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.apk': 'application/vnd.android.package-archive',
+  '.exe': 'application/vnd.microsoft.portable-executable',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -69,9 +72,10 @@ const server = createServer(async (request, response) => {
     const decodedPath = decodeURIComponent(pathname);
     const publicPath = decodedPath === '/' ? '/index.html' : decodedPath;
     const segments = publicPath.split(/[\\/]+/).filter(Boolean);
+    const isAssetLinksFile = publicPath === '/.well-known/assetlinks.json';
     const resolvedPath = path.resolve(projectRoot, `.${publicPath}`);
     const relativePath = path.relative(projectRoot, resolvedPath);
-    if (segments.some(segment => blockedRoots.has(segment) || segment.startsWith('.')) ||
+    if ((segments.some(segment => blockedRoots.has(segment) || segment.startsWith('.')) && !isAssetLinksFile) ||
         blockedFiles.has(path.basename(resolvedPath).toLowerCase()) ||
         relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
       response.writeHead(404);
@@ -81,8 +85,11 @@ const server = createServer(async (request, response) => {
 
     const fileInfo = await stat(resolvedPath);
     if (!fileInfo.isFile()) throw Object.assign(new Error('Not found'), { code: 'ENOENT' });
-    const contentType = contentTypes[path.extname(resolvedPath).toLowerCase()] || 'application/octet-stream';
-    response.writeHead(200, { 'Content-Type': contentType, 'X-Content-Type-Options': 'nosniff' });
+    const extension = path.extname(resolvedPath).toLowerCase();
+    const contentType = contentTypes[extension] || 'application/octet-stream';
+    const responseHeaders = { 'Content-Type': contentType, 'X-Content-Type-Options': 'nosniff' };
+    if (extension === '.apk' || extension === '.exe') responseHeaders['Content-Disposition'] = 'attachment';
+    response.writeHead(200, responseHeaders);
     response.end(request.method === 'HEAD' ? undefined : await readFile(resolvedPath));
   } catch (error) {
     if (error.code === 'ENOENT' || error instanceof URIError) {

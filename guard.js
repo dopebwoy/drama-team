@@ -30,6 +30,35 @@
     }
   };
   const pageName = location.pathname.split('/').pop() || 'index.html';
+  const managerSessionKey = 'dtm_manager_session';
+  const managerLastPageKey = 'dtm_manager_last_page';
+  const managerPageNames = new Set(['umukomite.html', 'manager.html']);
+  function getManagerSessionToken() {
+    const persistentToken = localStorage.getItem(managerSessionKey);
+    if (persistentToken) return persistentToken;
+    const legacyToken = sessionStorage.getItem(managerSessionKey);
+    if (legacyToken) localStorage.setItem(managerSessionKey, legacyToken);
+    return legacyToken;
+  }
+  function clearManagerSession() {
+    localStorage.removeItem(managerSessionKey);
+    sessionStorage.removeItem(managerSessionKey);
+    localStorage.removeItem(managerLastPageKey);
+    sessionStorage.removeItem('dtf_site_access_cache');
+  }
+  let managerSessionRedirecting = false;
+  function rejectManagerSession() {
+    clearManagerSession();
+    if ((managerPageNames.has(pageName) || pageName === 'meeting.html') && !managerSessionRedirecting) {
+      managerSessionRedirecting = true;
+      location.replace('login.html?role=umukomite');
+    }
+  }
+  window.dtmManagerSessionToken = getManagerSessionToken;
+  window.dtmClearManagerSession = clearManagerSession;
+  window.dtmManagerSessionRejected = rejectManagerSession;
+  const currentManagerToken = getManagerSessionToken();
+  if (currentManagerToken && managerPageNames.has(pageName)) localStorage.setItem(managerLastPageKey, pageName);
   const sensitivePages = new Set(['umukomite.html', 'manager.html', 'meeting.html']);
   const isSensitivePage = sensitivePages.has(pageName);
   const idKey = 'dtf_device_id';
@@ -46,7 +75,7 @@
   let verifyingScreen;
   function currentIdentity() {
     const name = localStorage.getItem('name') || sessionStorage.getItem('dtm_name') || 'Visitor';
-    const role = sessionStorage.getItem('dtm_manager_session') ? 'umukomite' : 'member';
+    const role = getManagerSessionToken() ? 'umukomite' : 'member';
     return `${deviceId}|${name}|${role}`;
   }
   function readFreshCache() {
@@ -144,10 +173,45 @@
     revealPage();
     return true;
   }
+  async function resumeManagerFromIndex() {
+    const token = getManagerSessionToken();
+    if (!token) return;
+    try {
+      const response = await fetch('/.netlify/functions/site-admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'manager-state', sessionToken: token })
+      });
+      if (response.status === 401) {
+        clearManagerSession();
+        return;
+      }
+      if (!response.ok) return;
+      const lastPage = localStorage.getItem(managerLastPageKey);
+      const destination = managerPageNames.has(lastPage) ? lastPage : 'umukomite.html';
+      localStorage.setItem(managerLastPageKey, destination);
+      location.replace(destination);
+    } catch {
+      // Keep the homepage available if the server cannot validate the manager session right now.
+    }
+  }
+  async function validateManagerSession() {
+    const token = getManagerSessionToken();
+    if (!token) { rejectManagerSession(); return false; }
+    try {
+      const response = await fetch('/.netlify/functions/site-admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'manager-state', sessionToken: token })
+      });
+      if (response.status === 401) { rejectManagerSession(); return false; }
+      return response.ok;
+    } catch { return false; }
+  }
   async function refresh() {
     try {
       const name = localStorage.getItem('name') || sessionStorage.getItem('dtm_name') || 'Visitor';
-      const role = sessionStorage.getItem('dtm_manager_session') ? 'umukomite' : 'member';
+      const role = getManagerSessionToken() ? 'umukomite' : 'member';
       let token = localStorage.getItem(tokenKey);
       if (!token) {
         const res = await fetch('/.netlify/functions/site-admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'register-device', deviceId, name, role }) });
@@ -159,8 +223,8 @@
           return;
         }
         token = result.token; localStorage.setItem(tokenKey, token);
-        if (result.blocked) {
-          const state = { blocked: true, paused: false, bannedFromMeet: false, whatsappUrl: null };
+        if (result.blocked || (pageName === 'meeting.html' && result.bannedFromMeet)) {
+          const state = { blocked: result.blocked === true, paused: false, bannedFromMeet: result.bannedFromMeet === true, whatsappUrl: null };
           hasFreshAllowedCache = false; writeCache(state); lockPage(deniedMessage(state)); return;
         }
       }
@@ -175,8 +239,8 @@
           return;
         }
         token = refreshed.token; localStorage.setItem(tokenKey,token);
-        if (refreshed.blocked) {
-          const state = { blocked: true, paused: false, bannedFromMeet: false, whatsappUrl: null };
+        if (refreshed.blocked || (pageName === 'meeting.html' && refreshed.bannedFromMeet)) {
+          const state = { blocked: refreshed.blocked === true, paused: false, bannedFromMeet: refreshed.bannedFromMeet === true, whatsappUrl: null };
           hasFreshAllowedCache = false; writeCache(state); lockPage(deniedMessage(state)); return;
         }
         res = await fetch(`/.netlify/functions/site-admin?action=status&deviceId=${encodeURIComponent(deviceId)}`, { headers:{Authorization:`Bearer ${token}`} });
@@ -201,15 +265,33 @@
       else show(message, 'warning');
     }
   }
-  if (pageName !== 'dev-secret.html') {
+  const managerPage = managerPageNames.has(pageName);
+  if (managerPage) {
+    if (!currentManagerToken) rejectManagerSession();
+    else {
+      showVerifying();
+      (async () => {
+        while (!managerSessionRedirecting) {
+          if (await validateManagerSession()) {
+            await refresh();
+            await new Promise(resolve => setTimeout(resolve, 15000));
+          } else if (!managerSessionRedirecting) {
+            await new Promise(resolve => setTimeout(resolve, 5000));
+          }
+        }
+      })();
+    }
+  } else if (pageName !== 'dev-secret.html') {
     const freshCache = readFreshCache();
     if (freshCache) {
       hasFreshAllowedCache = !deniedMessage(freshCache.state);
       applyState(freshCache.state);
     } else if (isSensitivePage) showVerifying();
     else revealPage();
-    refresh();
+    if (pageName !== 'login.html') refresh();
   } else revealPage();
+  if (pageName === 'index.html') resumeManagerFromIndex();
+  else if (!managerPage && pageName !== 'dev-secret.html' && currentManagerToken) validateManagerSession();
   window.dtfDeviceId = deviceId;
   window.dtfDeviceToken = () => localStorage.getItem(tokenKey) || '';
 })();

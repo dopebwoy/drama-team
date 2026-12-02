@@ -18,6 +18,7 @@
     header,.toolbar,.message-head { display:flex; align-items:center; justify-content:space-between; gap:12px }
     header { margin-bottom:18px }
     header strong { color:var(--gold); letter-spacing:.08em; text-transform:uppercase }
+    header nav { display:flex; align-items:center; gap:12px }
     .panel { padding:clamp(18px,4vw,32px); border:1px solid var(--line); border-radius:16px; background:rgba(22,27,34,.94); box-shadow:0 24px 60px #0005 }
     h1 { margin:0; font-size:clamp(1.6rem,4vw,2.3rem) }
     .lead { margin:8px 0 20px; color:var(--muted); line-height:1.55 }
@@ -47,7 +48,10 @@
   <main class="shell">
     <header>
       <strong>Drama Team Family · Manager</strong>
-      <a href="umukomite.html">Back to Umukomite</a>
+      <nav aria-label="Manager navigation">
+        <a href="umukomite.html">Back to Umukomite</a>
+        <button id="logoutButton" type="button">Log Out</button>
+      </nav>
     </header>
     <section class="panel" aria-labelledby="inboxTitle">
       <h1 id="inboxTitle">Contact inbox</h1>
@@ -71,11 +75,24 @@
     const listEl = document.getElementById('messageList');
     const refreshButton = document.getElementById('refreshButton');
     const loadOlderButton = document.getElementById('loadOlderButton');
-    const managerSessionToken = sessionStorage.getItem('dtm_manager_session');
+    const logoutButton = document.getElementById('logoutButton');
+    const managerSessionToken = window.dtmManagerSessionToken?.() || localStorage.getItem('dtm_manager_session') || sessionStorage.getItem('dtm_manager_session');
     let messages = [];
     let isLoading = false;
 
     if (!managerSessionToken) window.location.replace('login.html?role=umukomite');
+
+    logoutButton.addEventListener('click', () => {
+      localStorage.removeItem('active');
+      localStorage.removeItem('status');
+      if (window.dtmClearManagerSession) window.dtmClearManagerSession();
+      else {
+        localStorage.removeItem('dtm_manager_session');
+        sessionStorage.removeItem('dtm_manager_session');
+        localStorage.removeItem('dtm_manager_last_page');
+      }
+      window.location.replace('index.html');
+    });
 
     function setStatus(message, kind = '') {
       statusEl.textContent = message;
@@ -90,7 +107,13 @@
       });
       const result = await response.json().catch(() => ({}));
       if (response.status === 401) {
-        sessionStorage.removeItem('dtm_manager_session');
+        if (window.dtmManagerSessionRejected) window.dtmManagerSessionRejected();
+        else if (window.dtmClearManagerSession) window.dtmClearManagerSession();
+        else {
+          localStorage.removeItem('dtm_manager_session');
+          sessionStorage.removeItem('dtm_manager_session');
+          localStorage.removeItem('dtm_manager_last_page');
+        }
         window.location.replace('login.html?role=umukomite');
       }
       if (!response.ok) throw new Error(result.error || 'Could not access the contact inbox.');

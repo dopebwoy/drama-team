@@ -60,7 +60,7 @@ create table if not exists public.site_settings (
   updated_at timestamptz not null default now()
 );
 insert into public.site_settings(key,value) values
-  ('site_paused','false'::jsonb),('whatsapp_group_url','null'::jsonb),('umukomite_password','null'::jsonb)
+  ('site_paused','false'::jsonb),('whatsapp_group_url','null'::jsonb),('umukomite_password','null'::jsonb),('umukomite_session_version','0'::jsonb)
 on conflict(key) do nothing;
 
 create table if not exists public.device_registry (

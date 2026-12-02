@@ -327,10 +327,31 @@
             width: 100%;
             height: 100%;
             object-fit: cover;
-            cursor: pointer;
         }
 
-        .photo-frame img:hover { opacity: .9; }
+        .photo-preview-fallback {
+            position: absolute;
+            inset: 0;
+            display: grid;
+            place-items: center;
+            padding: 12px;
+            color: var(--muted);
+            font: 12px/1.4 system-ui, sans-serif;
+            text-align: center;
+        }
+
+        .photo-original-missing {
+            position: absolute;
+            inset: auto 7px 7px;
+            z-index: 2;
+            width: auto;
+            height: auto;
+            padding: 4px 7px;
+            border-radius: 5px;
+            background: rgba(57, 25, 28, .92);
+            color: #ffb0b0;
+            font-size: 10px;
+        }
 
         .video-placeholder {
             position: relative;
@@ -359,6 +380,18 @@
             width: 100%;
             height: 100%;
             object-fit: cover;
+        }
+
+        .video-preview-fallback {
+            position: absolute;
+            inset: 0;
+            display: grid;
+            place-items: center;
+            padding: 14px;
+            color: var(--muted);
+            font: 12px/1.4 system-ui, sans-serif;
+            letter-spacing: 0;
+            text-align: center;
         }
 
         .video-preview-play {
@@ -604,6 +637,8 @@
         .moderation-role { display: block; margin-top: 4px; color: var(--muted); font: 11px system-ui, sans-serif; }
         .moderation-empty { grid-column: 1 / -1; margin: 0; padding: 16px; border: 1px dashed var(--border); border-radius: 10px; color: var(--muted); text-align: center; font: 13px/1.5 system-ui, sans-serif; }
         .meeting-remove { flex: 0 0 auto; }
+        .meeting-leader { flex: 0 0 auto; }
+        .meeting-leader.is-active { border-color: var(--accent); color: var(--accent); background: #302b1e; }
 
         .contribution-admin {
             margin: 24px 0; padding: clamp(18px, 3vw, 28px);
@@ -729,7 +764,7 @@
             <div class="meeting-header">
                 <div>
                     <h2 id="meetingMonitorTitle">Live meeting participants</h2>
-                    <p>See who is in the room. Umukomite can remove Umufamiliye participants; managers are protected.</p>
+                    <p>See who is in the room and assign meeting leaders. Umukomite can remove Umufamiliye participants; managers are protected.</p>
                 </div>
                 <div class="meeting-summary">
                     <span id="meetingCount" class="meeting-count">Checking room…</span>
@@ -903,7 +938,7 @@
         const refreshMeetingButton = document.getElementById("refreshMeetingButton");
         const photosTab = document.getElementById("photosTab");
         const videosTab = document.getElementById("videosTab");
-        const managerSessionToken = sessionStorage.getItem("dtm_manager_session");
+        const managerSessionToken = window.dtmManagerSessionToken?.() || localStorage.getItem("dtm_manager_session") || sessionStorage.getItem("dtm_manager_session");
 
         let photos = [];
         let videos = [];
@@ -915,14 +950,14 @@
         let meetingRefreshInProgress = false;
 
         if (!managerSessionToken) {
-            window.location.replace("login.html");
+            window.location.replace("login.html?role=umukomite");
         }
 
         const contributionStatus = document.getElementById('contributionStatus');
         function contributionNotice(message, kind='success') { contributionStatus.textContent=message; contributionStatus.dataset.kind=kind; contributionStatus.scrollIntoView({behavior:'smooth',block:'center'}); contributionStatus.focus({preventScroll:true}); }
         const contributionApi = async body => {
             const response = await fetch('/.netlify/functions/contributions', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...body,sessionToken:managerSessionToken}) });
-            const result = await response.json(); if (!response.ok) throw new Error(result.error || 'Request failed'); return result;
+            const result = await response.json(); if (response.status === 401) window.dtmManagerSessionRejected?.(); if (!response.ok) throw new Error(result.error || 'Request failed'); return result;
         };
         const approvedLedgerWrap = document.querySelector('.contribution-ledger-wrap');
         const manualPaymentButton = document.createElement('button');
@@ -1043,7 +1078,12 @@
             logoutButton.addEventListener("click", () => {
                 localStorage.removeItem("active");
                 localStorage.removeItem("status");
-                sessionStorage.removeItem("dtm_manager_session");
+                if (window.dtmClearManagerSession) window.dtmClearManagerSession();
+                else {
+                    localStorage.removeItem("dtm_manager_session");
+                    sessionStorage.removeItem("dtm_manager_session");
+                    localStorage.removeItem("dtm_manager_last_page");
+                }
             });
         }
 
@@ -1077,6 +1117,17 @@
                 person.append(name, role);
                 row.append(person);
 
+                const leaderButton = document.createElement("button");
+                leaderButton.type = "button";
+                leaderButton.className = `secondary-button meeting-leader${participant.isMeetingLeader === true ? " is-active" : ""}`;
+                leaderButton.textContent = participant.isMeetingLeader === true ? "Remove leader" : "Meet leader";
+                leaderButton.setAttribute("aria-pressed", String(participant.isMeetingLeader === true));
+                leaderButton.setAttribute("aria-label", participant.isMeetingLeader === true
+                    ? `Remove ${participant.name || "participant"} as a meeting leader`
+                    : `Make ${participant.name || "participant"} a meeting leader`);
+                leaderButton.addEventListener("click", () => window.withButtonLoading(leaderButton, () => setMeetingLeader(participant, participant.isMeetingLeader !== true), "Updating..."));
+                row.append(leaderButton);
+
                 if (participant.canRemove === true) {
                     const removeButton = document.createElement("button");
                     removeButton.type = "button";
@@ -1090,15 +1141,27 @@
             }
         }
 
-        async function moderateMeeting(action, identity) {
+        async function moderateMeeting(action, identity, extra = {}) {
             const response = await fetch("/.netlify/functions/livekit-moderate", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ action, identity, sessionToken: managerSessionToken })
+                body: JSON.stringify({ action, identity, sessionToken: managerSessionToken, ...extra })
             });
             const result = await response.json();
+            if (response.status === 401) window.dtmManagerSessionRejected?.();
             if (!response.ok) throw new Error(result.error || "Could not manage the live meeting.");
             return result;
+        }
+
+        async function setMeetingLeader(participant, isLeader) {
+            const displayName = participant.name || "This participant";
+            try {
+                await moderateMeeting("set-leader", participant.identity, { isLeader });
+                setMeetingStatus(isLeader ? `${displayName} is now a meeting leader.` : `${displayName} is no longer a meeting leader.`, "success");
+                await refreshMeetingParticipants();
+            } catch (error) {
+                setMeetingStatus(error.message, "error");
+            }
         }
 
         async function refreshMeetingParticipants() {
@@ -1181,6 +1244,10 @@
                 .from(BUCKET_NAME)
                 .getPublicUrl(storagePath);
             return data.publicUrl;
+        }
+
+        function getPhotoThumbnailUrl(photo) {
+            return getPublicUrl(`${photo.storage_path}.thumb.webp`);
         }
 
         function readLoginLogs() {
@@ -1343,31 +1410,34 @@
             const frame = document.createElement("div");
             frame.className = "photo-frame";
 
-            if (photo.storageAvailable === false) {
+            if (photo.storageAvailable === false && !photo.storage_path) {
                 const broken = document.createElement("div");
                 broken.className = "broken";
                 broken.textContent = "Original image missing — delete this stale record.";
                 frame.appendChild(broken);
             } else {
                 const img = document.createElement("img");
-                img.src = getPublicUrl(photo.storage_path);
                 img.alt = photo.file_name || "Drama Team photo";
                 img.loading = "lazy";
                 img.decoding = "async";
 
-                img.addEventListener("click", () => {
-                    window.open(img.src, "_blank", "noopener,noreferrer");
-                });
-
                 img.addEventListener("error", () => {
                     const broken = document.createElement("div");
-                    broken.className = "broken";
-                    broken.textContent = "Image unavailable";
+                    broken.className = "broken photo-preview-fallback";
+                    broken.textContent = "Photo preview unavailable";
                     frame.replaceChildren(broken);
                     updateStats();
                 }, { once: true });
 
                 frame.appendChild(img);
+                img.src = getPhotoThumbnailUrl(photo);
+            }
+
+            if (photo.storageAvailable === false && photo.storage_path) {
+                const originalMissing = document.createElement("div");
+                originalMissing.className = "broken photo-original-missing";
+                originalMissing.textContent = "Original missing";
+                frame.appendChild(originalMissing);
             }
 
             const body = document.createElement("div");
@@ -1389,6 +1459,7 @@
             const viewButton = document.createElement("button");
             viewButton.type = "button";
             viewButton.textContent = "View";
+            viewButton.disabled = photo.storageAvailable === false;
             viewButton.addEventListener("click", () => {
                 window.open(getPublicUrl(photo.storage_path), "_blank", "noopener,noreferrer");
             });
@@ -1429,31 +1500,35 @@
                 frame.setAttribute("aria-label", `Video file missing for ${video.title || "video"}`);
                 frame.classList.add("video-missing");
                 frame.appendChild(document.createTextNode("VIDEO FILE MISSING"));
-            } else if (video.storageAvailable !== true) {
-                frame.setAttribute("aria-label", `Could not verify ${video.title || "video"}`);
-                frame.appendChild(document.createTextNode("AVAILABILITY UNKNOWN"));
+            } else if (video.storageAvailable !== true && !video.thumbnail_path) {
+                frame.setAttribute("aria-label", `Preview unavailable for ${video.title || "video"}`);
+                frame.appendChild(document.createTextNode("PREVIEW UNAVAILABLE"));
             } else if (video.thumbnail_path) {
                 frame.setAttribute("aria-label", `Preview for ${video.title || "video"}`);
                 const preview = document.createElement("img");
                 preview.className = "video-preview-image";
-                preview.src = getPublicUrl(video.thumbnail_path);
                 preview.alt = "";
                 preview.loading = "lazy";
                 preview.decoding = "async";
-                preview.addEventListener("error", () => preview.remove(), { once: true });
-                frame.appendChild(preview);
-            } else {
-                frame.setAttribute("aria-label", `Preview for ${video.title || "video"}`);
-                frame.appendChild(document.createTextNode("VIDEO"));
-            }
-            if (video.storageAvailable === true) {
                 const playIcon = document.createElement("span");
                 playIcon.className = "video-preview-play";
                 playIcon.setAttribute("aria-hidden", "true");
-                playIcon.textContent = "▶";
+                playIcon.textContent = "\u25b6";
+                preview.addEventListener("error", () => {
+                    preview.remove();
+                    playIcon.remove();
+                    const fallback = document.createElement("span");
+                    fallback.className = "video-preview-fallback";
+                    fallback.textContent = "Video preview unavailable";
+                    frame.appendChild(fallback);
+                }, { once: true });
+                frame.appendChild(preview);
                 frame.appendChild(playIcon);
+                preview.src = getPublicUrl(video.thumbnail_path);
+            } else {
+                frame.setAttribute("aria-label", `Preview for ${video.title || "video"}`);
+                frame.appendChild(document.createTextNode("PREVIEW UNAVAILABLE"));
             }
-
             const body = document.createElement("div");
             body.className = "photo-body";
             const name = document.createElement("div");
@@ -1462,19 +1537,42 @@
 
             const meta = document.createElement("div");
             meta.className = "photo-meta";
-            meta.textContent = formatDate(video.created_at) +
-                (video.storageAvailable === false ? " · File missing" :
-                    video.storageAvailable === null || video.storageAvailable === undefined ? " · Availability unknown" : "");
+            meta.textContent = formatDate(video.created_at);
 
             const actions = document.createElement("div");
             actions.className = "photo-actions";
+            const viewButton = document.createElement("button");
+            viewButton.type = "button";
+            viewButton.textContent = "View";
+            viewButton.addEventListener("click", async () => {
+                const viewWindow = window.open("about:blank", "_blank");
+                if (!viewWindow) {
+                    showToast("Allow pop-ups to view this video.", "error");
+                    return;
+                }
+                viewWindow.opener = null;
+                viewButton.disabled = true;
+                try {
+                    const url = await getVideoWatchUrl(video.file_key);
+                    if (!url) throw new Error("Could not prepare video playback.");
+                    const available = await isSignedVideoAvailable(url);
+                    if (available === false) throw new Error("This video file is missing from storage.");
+                    viewWindow.location.replace(url);
+                } catch (error) {
+                    viewWindow.close();
+                    showToast(error.message || "Could not open this video.", "error");
+                } finally {
+                    viewButton.disabled = false;
+                }
+            });
+
             const deleteButton = document.createElement("button");
             deleteButton.type = "button";
             deleteButton.className = "delete-one";
             deleteButton.textContent = "Delete video";
             deleteButton.addEventListener("click", () => askDelete([video.id], "video"));
 
-            actions.append(deleteButton);
+            actions.append(viewButton, deleteButton);
             body.append(name, meta, actions);
             card.append(checkbox, frame, body);
             return card;
@@ -1562,7 +1660,6 @@
             const existingIds = new Set(videos.map(video => video.id));
             selectedIds = new Set([...selectedIds].filter(id => existingIds.has(id)));
             render();
-            window.setTimeout(() => validateVideoAvailabilityAfterRender(), 0);
             return true;
         }
 
@@ -1600,9 +1697,18 @@
             const response = await fetch("/.netlify/functions/gallery-media-delete", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ mediaType, ids, skipStorage, sessionToken: managerSessionToken })
+                body: JSON.stringify({
+                    mediaType,
+                    ids,
+                    skipStorage,
+                    sessionToken: managerSessionToken,
+                    deviceId: window.dtfDeviceId || localStorage.getItem('dtf_device_id') || '',
+                    deviceToken: window.dtfDeviceToken?.() || localStorage.getItem('dtf_device_token') || '',
+                    managerName: localStorage.getItem('name') || sessionStorage.getItem('dtm_name') || ''
+                })
             });
             const result = await response.json().catch(() => ({}));
+            if (response.status === 401) window.dtmManagerSessionRejected?.();
             if (!response.ok) throw new Error(result.error || `Could not delete the ${mediaType}.`);
             return result;
         }
@@ -1734,28 +1840,6 @@
             }
         }
 
-        async function validateVideoAvailabilityAfterRender() {
-            let nextIndex = 0;
-            let changed = false;
-            const worker = async () => {
-                while (nextIndex < videos.length) {
-                    const video = videos[nextIndex++];
-                    try {
-                        const url = await getVideoWatchUrl(video.file_key);
-                        if (!url) continue;
-                        const available = await isSignedVideoAvailable(url);
-                        if (available === null || video.storageAvailable === available) continue;
-                        video.storageAvailable = available;
-                        changed = true;
-                    } catch (error) {
-                        console.warn("Could not verify manager video:", error);
-                    }
-                }
-            };
-            await Promise.all(Array.from({ length: Math.min(3, videos.length) }, worker));
-            if (changed) render();
-        }
-
         async function cleanMissingRecords() {
             if (!photos.length) {
                 showToast("There are no database records to check.");
@@ -1848,11 +1932,15 @@
 
                     const hash = await sha256File(file);
 
-                    const { data: existing } = await supabaseClient
+                    const { data: existing, error: duplicateCheckError } = await supabaseClient
                         .from("photos")
                         .select("id, storage_path")
                         .eq("file_hash", hash)
-                        .single();
+                        .maybeSingle();
+
+                    if (duplicateCheckError) {
+                        throw new Error(`Duplicate check failed: ${duplicateCheckError.message}`);
+                    }
 
                     if (existing) {
                         duplicates++;
@@ -1863,7 +1951,7 @@
                     const { data, error: uploadError } = await supabaseClient
                         .storage
                         .from(BUCKET_NAME)
-                        .upload(`uploads/${file.name}`, file, {
+                        .upload(`uploads/${crypto.randomUUID()}${file.name.match(/\.[^.]+$/)?.[0] || ""}`, file, {
                             cacheControl: '3600',
                             upsert: false
                         });
@@ -1879,6 +1967,7 @@
                         .insert({
                             file_name: file.name,
                             storage_path: storagePath,
+                            group_title: (file.name.replace(/\.[^.]+$/, "").trim() || "Untitled uploads").slice(0, 255),
                             file_hash: hash,
                             file_size: file.size,
                             uploaded_by: "admin", // Replace with actual uploader info
@@ -1892,7 +1981,11 @@
                     uploaded++;
                 } catch (error) {
                     console.error(error);
-                    failures.push(file.name);
+                    if (storagePath) {
+                        const { error: cleanupError } = await supabaseClient.storage.from(BUCKET_NAME).remove([storagePath]);
+                        if (cleanupError) console.error(`Could not remove unregistered upload ${storagePath}:`, cleanupError);
+                    }
+                    failures.push(`${file.name}: ${error.message || "Upload failed."}`);
                 }
             }
 

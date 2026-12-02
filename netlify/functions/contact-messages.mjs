@@ -59,7 +59,7 @@ export default async function handler(request) {
   try { body = await request.json(); }
   catch { return json({ error: 'Request body must be valid JSON.' }, 400); }
   let managerSession = null;
-  try { managerSession = verifyManagerSession(body?.sessionToken || request.headers.get('authorization')?.replace(/^Bearer\s+/i, '')); }
+  try { managerSession = await verifyManagerSession(body?.sessionToken || request.headers.get('authorization')?.replace(/^Bearer\s+/i, '')); }
   catch { managerSession = null; }
   if (!managerSession) return json({ error: 'A valid Umukomite sign-in is required.' }, 401);
 

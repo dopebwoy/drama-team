@@ -1,5 +1,7 @@
 import { config, db, json, manager, cleanString, verifyDeviceToken, enforceRequest, summarizeLedger, hashTreasurerPin, uploadTreasurerPhoto } from '../contributions-api.mjs';
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { isLocalDeveloperRequest, localCorsPreflight, withLocalCors } from '../local-dev.mjs';
+import { authorizeB2, deleteB2FileVersions, getB2Config, getB2DownloadAuthorization, makeB2DownloadUrl } from '../b2-storage.mjs';
 
 function developerOk(body) {
   const expected = process.env.DEV_MASTER_KEY?.trim();
@@ -16,15 +18,16 @@ function issueDeviceToken(deviceId) {
   return `${expires}.${createHmac('sha256', key).update(data).digest('base64url')}`;
 }
 
-export default async function handler(request) {
+async function handleSiteAdminRequest(request) {
   if (!['GET', 'POST'].includes(request.method)) return json({ error: 'Method not allowed.' }, 405);
   let body = {};
   if (request.method === 'POST') try { body = await request.json(); } catch { return json({ error: 'Invalid JSON.' }, 400); }
   const action = request.method === 'GET' ? new URL(request.url).searchParams.get('action') : body.action;
+  const localDeveloper = isLocalDeveloperRequest(request);
   let cfg;
   try { cfg = config(); } catch { return json({ error: 'Site controls are not configured.' }, 503); }
   try {
-    if (!['status','register-device','developer-login','device-state'].includes(action) && !action?.startsWith('developer-')) {
+    if (!['status','register-device','developer-login','device-state','manager-state'].includes(action) && !action?.startsWith('developer-')) {
       const gate = await enforceRequest(request);
       if (gate.error) return gate.error;
     }
@@ -48,22 +51,132 @@ export default async function handler(request) {
       }
       const deviceId = cleanString(body.deviceId, 36), name = cleanString(body.name, 80);
       if (!/^[0-9a-f-]{36}$/i.test(deviceId) || !name || !['member', 'umukomite'].includes(body.role)) return json({ error: 'Invalid device registration.' }, 400);
-      const rows = await db(cfg, 'device_registry', `device_id=eq.${deviceId}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ name, role: body.role, last_seen: new Date().toISOString() }) });
-      if (!rows?.length) await db(cfg, 'device_registry', '', { method: 'POST', body: JSON.stringify({ device_id: deviceId, name, role: body.role, last_seen: new Date().toISOString() }) });
-      const state = (await db(cfg, 'device_registry', `select=is_blocked,is_banned_from_meet&device_id=eq.${deviceId}&limit=1`))?.[0];
+      const rows = await db(cfg, 'device_registry', 'on_conflict=device_id&select=is_blocked,is_banned_from_meet', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+        body: JSON.stringify({ device_id: deviceId, name, role: body.role, last_seen: new Date().toISOString() })
+      });
+      const state = rows?.[0];
+      if (!state) return json({ error: 'This device could not be registered.' }, 503);
       return json({ token: issueDeviceToken(deviceId), blocked: state?.is_blocked === true, bannedFromMeet: state?.is_banned_from_meet === true });
     }
     if (action === 'developer-login') {
-      if (!developerOk(body)) return json({ error: 'Developer key rejected.' }, 401);
-      return json({ token: issueDeveloperToken() });
+      if (!localDeveloper && !developerOk(body)) return json({ error: 'Developer key rejected.' }, 401);
+      return json({ token: localDeveloper ? null : issueDeveloperToken(), local: localDeveloper });
     }
     const devAuth = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') || body.developerToken;
-    if (action?.startsWith('developer-') && !validDeveloperToken(devAuth)) return json({ error: 'Developer authorization required.' }, 401);
-    const managerAuth = action === 'manager-state' ? manager(request, body) : null;
+    if (action?.startsWith('developer-') && !localDeveloper && !validDeveloperToken(devAuth)) return json({ error: 'Developer authorization required.' }, 401);
+    const managerAuth = action === 'manager-state' ? await manager(request, body) : null;
     if (action === 'manager-state' && !managerAuth) return json({ error: 'Umukomite sign-in required.' }, 401);
     if (action === 'manager-state') {
       const rows = await db(cfg, 'site_settings', 'select=key,value&key=in.(site_paused,whatsapp_group_url)');
       return json({ paused: rows?.find(x => x.key === 'site_paused')?.value === true, whatsappUrl: sanitizeUrl(rows?.find(x => x.key === 'whatsapp_group_url')?.value) });
+    }
+    if (action === 'developer-mass-delete-alert') {
+      const row = (await db(cfg, 'site_settings', 'select=value&key=eq.mass_delete_alert&limit=1'))?.[0];
+      const value = row?.value;
+      const photoCount = Number(value?.photoCount);
+      const totalCount = Number(value?.totalCount);
+      const triggeredAt = typeof value?.triggeredAt === 'string' ? Date.parse(value.triggeredAt) : NaN;
+      const isActive = value && typeof value === 'object' && value.acknowledged !== true
+        && Number.isSafeInteger(photoCount) && photoCount >= 100
+        && Number.isSafeInteger(totalCount) && totalCount >= photoCount
+        && Number.isFinite(triggeredAt);
+      const alert = isActive ? {
+        photoCount,
+        totalCount,
+        triggeredAt: new Date(triggeredAt).toISOString(),
+        acknowledged: false
+      } : null;
+      return json({ alert });
+    }
+    if (action === 'developer-dismiss-mass-delete-alert') {
+      const row = (await db(cfg, 'site_settings', 'select=value&key=eq.mass_delete_alert&limit=1'))?.[0];
+      if (!row?.value || typeof row.value !== 'object') return json({ ok: true, alert: null });
+      const alert = { ...row.value, acknowledged: true };
+      await db(cfg, 'site_settings', 'on_conflict=key&select=key', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify({ key: 'mass_delete_alert', value: alert })
+      });
+      return json({ ok: true });
+    }
+    if (action === 'developer-deleted-media-archive') {
+      const query = new URLSearchParams({
+        select: 'id,media_type,original_id,title,group_title,uploader_name,deleted_by,b2_media_key,b2_thumb_key,mime_type,file_size,original_created_at,deleted_at',
+        order: 'deleted_at.desc',
+        limit: '500'
+      });
+      const items = await db(cfg, 'deleted_media_archive', query.toString());
+      if (!items?.length) return json({ items: [] });
+      const thumbnailKeys = items.map(item => item.b2_thumb_key).filter(isSafeDeletedArchiveKey);
+      let auth = null;
+      let download = null;
+      if (thumbnailKeys.length) {
+        auth = await authorizeB2(getB2Config(), {
+          requiredCapabilities: ['shareFiles'],
+          fileKeys: thumbnailKeys
+        });
+        download = await getB2DownloadAuthorization(auth, 'deleted-archive/', 300);
+      }
+      const signedUrlExpiresAt = download ? Date.now() + 300_000 : null;
+      return json({ items: items.map(({ b2_media_key, b2_thumb_key, ...item }) => ({
+        ...item,
+        hasMedia: isSafeDeletedArchiveKey(b2_media_key),
+        thumbnailUrl: auth && download && isSafeDeletedArchiveKey(b2_thumb_key)
+          ? makeB2DownloadUrl(auth, b2_thumb_key, download.authorizationToken)
+          : null,
+        thumbnailUrlExpiresAt: signedUrlExpiresAt
+      })) });
+    }
+    if (action === 'developer-deleted-media-archive-view') {
+      const archiveId = cleanString(body.archiveId, 36);
+      if (!/^[0-9a-f-]{36}$/i.test(archiveId)) return json({ error: 'Invalid archive item.' }, 400);
+      const query = new URLSearchParams({
+        select: 'id,media_type,b2_media_key,b2_thumb_key',
+        id: `eq.${archiveId}`,
+        limit: '1'
+      });
+      const item = (await db(cfg, 'deleted_media_archive', query.toString()))?.[0];
+      if (!item) return json({ error: 'Archived item was not found.' }, 404);
+      if (!isSafeDeletedArchiveKey(item.b2_media_key) || (item.b2_thumb_key && !isSafeDeletedArchiveKey(item.b2_thumb_key))) {
+        return json({ error: 'The archive item has an invalid Backblaze file key.' }, 400);
+      }
+      const auth = await authorizeB2(getB2Config(), {
+        requiredCapabilities: ['shareFiles'],
+        fileKeys: [item.b2_media_key, item.b2_thumb_key].filter(Boolean)
+      });
+      const download = await getB2DownloadAuthorization(auth, 'deleted-archive/', 300);
+      return json({
+        mediaUrl: makeB2DownloadUrl(auth, item.b2_media_key, download.authorizationToken),
+        thumbnailUrl: item.b2_thumb_key ? makeB2DownloadUrl(auth, item.b2_thumb_key, download.authorizationToken) : null,
+        signedUrlExpiresAt: Date.now() + 300_000
+      });
+    }
+    if (action === 'developer-delete-archived-media') {
+      const archiveId = cleanString(body.archiveId, 36);
+      if (!/^[0-9a-f-]{36}$/i.test(archiveId)) return json({ error: 'Invalid archive item.' }, 400);
+      const itemQuery = new URLSearchParams({ select: 'id,b2_media_key,b2_thumb_key', id: `eq.${archiveId}`, limit: '1' });
+      const item = (await db(cfg, 'deleted_media_archive', itemQuery.toString()))?.[0];
+      if (!item) return json({ error: 'Archived item was not found.' }, 404);
+      const keys = [item.b2_media_key, item.b2_thumb_key].filter(Boolean);
+      if (keys.some(key => typeof key !== 'string' || !key.startsWith('deleted-archive/') || key.split('/').some(part => !part || part === '.' || part === '..'))) {
+        return json({ error: 'The archive item has an invalid Backblaze file key.' }, 400);
+      }
+      if (keys.length) {
+        const b2Config = getB2Config();
+        const auth = await authorizeB2(b2Config, {
+          requiredCapabilities: ['listFiles', 'deleteFiles'],
+          fileKeys: keys
+        });
+        for (const key of keys) await deleteB2FileVersions(auth, key);
+      }
+      const removed = await db(cfg, 'deleted_media_archive', `id=eq.${archiveId}`, {
+        method: 'DELETE',
+        headers: { Prefer: 'return=representation' }
+      });
+      if (!removed?.length) return json({ error: 'Archived item was not removed.' }, 404);
+      return json({ ok: true });
     }
     if (action === 'developer-ledger') {
       const [events,payments,requests] = await Promise.all([
@@ -159,8 +272,25 @@ export default async function handler(request) {
         value = cleanString(value, 200);
         if (value.length < 12) return json({ error: 'Use a password of at least 12 characters.' }, 400);
       }
-      const saved = await db(cfg, 'site_settings', 'on_conflict=key&select=key,value', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify({ key, value }) });
-      if (!Array.isArray(saved) || saved[0]?.key !== key) return json({ error: 'The setting was not saved in Supabase.' }, 503);
+      if (key === 'umukomite_password') {
+        const versionRow = (await db(cfg, 'site_settings', 'select=value&key=eq.umukomite_session_version&limit=1'))?.[0];
+        const currentVersion = versionRow === undefined ? 0 : Number(versionRow.value);
+        if (!Number.isSafeInteger(currentVersion) || currentVersion < 0) return json({ error: 'The manager session version setting is invalid.' }, 503);
+        const nextVersion = Math.max(Date.now(), currentVersion + 1);
+        const saved = await db(cfg, 'site_settings', 'on_conflict=key&select=key,value', {
+          method: 'POST',
+          headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+          body: JSON.stringify([
+            { key, value },
+            { key: 'umukomite_session_version', value: nextVersion }
+          ])
+        });
+        const savedKeys = new Set(Array.isArray(saved) ? saved.map(row => row.key) : []);
+        if (!savedKeys.has(key) || !savedKeys.has('umukomite_session_version')) return json({ error: 'The setting was not saved in Supabase.' }, 503);
+      } else {
+        const saved = await db(cfg, 'site_settings', 'on_conflict=key&select=key,value', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify({ key, value }) });
+        if (!Array.isArray(saved) || saved[0]?.key !== key) return json({ error: 'The setting was not saved in Supabase.' }, 503);
+      }
       return json({ ok: true });
     }
     if (action === 'developer-device') {
@@ -193,7 +323,18 @@ export default async function handler(request) {
   }
 }
 
+export default async function handler(request) {
+  const preflight = localCorsPreflight(request);
+  if (preflight) return preflight;
+  return withLocalCors(await handleSiteAdminRequest(request), request);
+}
+
 function sanitizeUrl(value) { return typeof value === 'string' && /^https:\/\//i.test(value) ? value : null; }
+function isSafeDeletedArchiveKey(key) {
+  return typeof key === 'string'
+    && key.startsWith('deleted-archive/')
+    && !key.split('/').some(part => !part || part === '.' || part === '..');
+}
 function issueDeveloperToken() {
   const key = process.env.DEV_MASTER_KEY?.trim();
   const secret = process.env.DEVICE_TOKEN_SECRET?.trim();

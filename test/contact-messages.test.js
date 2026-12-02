@@ -14,6 +14,7 @@ test('contact inbox requires a signed Umukomite session and lists messages witho
     delete process.env.CONTACT_INBOX_PASSWORD;
 
     globalThis.fetch = async url => {
+      if (String(url).includes('/rest/v1/site_settings?')) return new Response('[]', { status: 200 });
       assert.match(String(url), /^https:\/\/example\.supabase\.co\/rest\/v1\/contact_messages\?/);
       return new Response(JSON.stringify([{ id: 'message-1', name: 'Test Member', message: 'Hello', created_at: '2026-01-01T12:00:00Z', read_at: null }]), { status: 200 });
     };

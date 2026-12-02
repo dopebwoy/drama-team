@@ -39,7 +39,7 @@ export default async function handler(request) {
       await db(cfg, 'contribution_comments', '', { method: 'POST', body: JSON.stringify({ event_id: event.id, member_name: name, comment }) });
       return json({ ok: true }, 201);
     }
-    const session = manager(request, body);
+    const session = await manager(request, body);
     if (!session) return json({ error: 'A valid Umukomite sign-in is required.' }, 401);
     if (body.action === 'save-event') {
       const title = cleanString(body.title), description = cleanString(body.description, 3000);

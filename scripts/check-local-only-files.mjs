@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 
 const protectedFiles = ['dev-secret.html', '.env'];
 for (const file of protectedFiles) {
@@ -19,4 +20,12 @@ for (const file of protectedFiles) {
     console.error(`Build blocked: could not verify the Git ignore rule for ${file} (${ignored.error.message}).`);
     process.exitCode = 1;
   }
+}
+
+try {
+  const assetLinks = JSON.parse(await readFile(new URL('../.well-known/assetlinks.json', import.meta.url), 'utf8'));
+  if (!Array.isArray(assetLinks)) throw new Error('the root JSON value must be an array');
+} catch (error) {
+  console.error(`Build blocked: .well-known/assetlinks.json must exist and contain a valid JSON array (${error.message}).`);
+  process.exitCode = 1;
 }

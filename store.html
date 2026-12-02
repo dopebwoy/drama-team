@@ -114,6 +114,17 @@
             color: #17130d;
         }
 
+        .meeting-schedule-notice {
+            max-width: min(32rem, 100%);
+            margin: 0;
+            color: #8a681d;
+            font-size: .82rem;
+            line-height: 1.4;
+            overflow-wrap: anywhere;
+        }
+        .meeting-schedule-notice[hidden] { display: none !important; }
+        .meeting-tool { align-items: flex-start; flex-direction: column; gap: 5px; min-width: 0; }
+
         header { padding: 10px 20px 20px; }
 
         header section {
@@ -673,6 +684,9 @@
             #media-tabs { gap: 4px; }
             #media-tabs .input-button { padding: 6px; }
             #uploadControl { gap: 4px; }
+            .meeting-tool { align-items: stretch; width: 100%; }
+            .meeting-tool #start-meeting-button { align-self: flex-start; text-align: center; }
+            .meeting-schedule-notice { width: 100%; }
             #titleInputLabel { display: none; }
             #uploadTitle { width: min(90px, 26vw); }
             .modal { padding: 58px 54px 24px; }
@@ -727,8 +741,9 @@
             </div>
 
             <div id="secondaryTools">
-                <div class="tool">
+                <div class="tool meeting-tool">
                     <a class="input-button" id="start-meeting-button" href="meeting.html" aria-label="Start the live meeting" title="Start the live meeting">Start Meeting</a>
+                    <p id="meetingScheduleNotice" class="meeting-schedule-notice" role="status" aria-live="polite" hidden></p>
                 </div>
 
                 <div class="tool" id="thumbnailBackfillTool" hidden>
@@ -788,7 +803,9 @@
 
         const managerSessionToken = window.dtmManagerSessionToken?.() || localStorage.getItem("dtm_manager_session") || sessionStorage.getItem("dtm_manager_session");
         const startMeetingButton = document.getElementById("start-meeting-button");
+        const meetingScheduleNotice = document.getElementById("meetingScheduleNotice");
         let checkingMeetingStatus = false;
+        let scheduledMeetingAt = null;
         function setMeetingButtonState(ongoing) {
             if (!startMeetingButton) return;
             const label = ongoing ? "Join Meeting" : "Start Meeting";
@@ -796,6 +813,31 @@
             startMeetingButton.textContent = label;
             startMeetingButton.setAttribute("aria-label", accessibleLabel);
             startMeetingButton.title = accessibleLabel;
+        }
+        function meetingTimeLabel(value) {
+            const date = new Date(value);
+            if (!Number.isFinite(date.getTime())) return "";
+            try { return `${new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Kigali", dateStyle: "medium", timeStyle: "short" }).format(date)} (Kigali time)`; }
+            catch { return date.toLocaleString(); }
+        }
+        function updateMeetingScheduleCountdown() {
+            if (!scheduledMeetingAt || meetingScheduleNotice.hidden) return;
+            const seconds = Math.max(0, Math.floor((scheduledMeetingAt - Date.now()) / 1000));
+            const hours = Math.floor(seconds / 3600);
+            const minutes = Math.floor((seconds % 3600) / 60);
+            const remainder = seconds % 60;
+            const countdown = [hours ? `${hours}h` : "", minutes || hours ? `${minutes}m` : "", `${remainder}s`].filter(Boolean).join(" ");
+            meetingScheduleNotice.textContent = `Upcoming meeting: ${meetingTimeLabel(scheduledMeetingAt)} · starts in ${countdown}.`;
+        }
+        function renderMeetingSchedule(schedule) {
+            scheduledMeetingAt = Date.parse(schedule?.effective_at);
+            if (!Number.isFinite(scheduledMeetingAt)) {
+                scheduledMeetingAt = null;
+                meetingScheduleNotice.hidden = true;
+                return;
+            }
+            meetingScheduleNotice.hidden = false;
+            updateMeetingScheduleCountdown();
         }
         async function refreshMeetingButtonStatus() {
             if (!startMeetingButton || checkingMeetingStatus) return;
@@ -808,7 +850,9 @@
                 if (!response.ok) return;
                 const status = await response.json();
                 const participantCount = Number(status.participantCount) || 0;
-                setMeetingButtonState(status.active === true || status.ongoing === true || participantCount > 0);
+                const active = status.active === true || status.ongoing === true || participantCount > 0;
+                setMeetingButtonState(active);
+                renderMeetingSchedule(active ? null : status.scheduled);
             } catch {
                 // Keep the default or last known label; the meeting button remains available.
             } finally {
@@ -819,6 +863,7 @@
         window.setInterval(() => {
             if (!document.hidden) refreshMeetingButtonStatus();
         }, 30000);
+        window.setInterval(updateMeetingScheduleCountdown, 1000);
         document.addEventListener("visibilitychange", () => {
             if (!document.hidden) refreshMeetingButtonStatus();
         });

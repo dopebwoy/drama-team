@@ -621,6 +621,22 @@
         .meeting-status { min-height: 1.4em; margin: 14px 0 10px; color: var(--muted); font: 13px system-ui, sans-serif; }
         .meeting-status[data-kind="error"] { color: #ffaaaa; }
         .meeting-status[data-kind="success"] { color: #83e3c2; }
+        .scheduled-meeting-card { min-width: 0; margin: 18px clamp(10px, 3vw, 22px) 0; padding: clamp(14px, 3vw, 18px); border: 1px solid #806b3e; border-radius: 14px; background: linear-gradient(120deg, #282316, #161b22 70%); overflow-wrap: anywhere; }
+        .scheduled-meeting-card[hidden] { display: none !important; }
+        .scheduled-meeting-card h2 { margin: 0 0 8px; color: var(--accent); }
+        .scheduled-meeting-card p { margin: 5px 0; color: var(--muted); }
+        .schedule-extension-badge { display: inline-block; margin: 3px 0 8px; padding: 5px 9px; border: 1px solid #9a7630; border-radius: 99px; color: #ffe3a1; font: 700 12px system-ui,sans-serif; }
+        .scheduled-meeting-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 12px; }
+        .scheduled-meeting-actions > * { min-width: 0; text-align: center; }
+        #meetingSchedulerDialog { width: min(500px, calc(100vw - 28px)); padding: 0; border: 1px solid #806b3e; border-radius: 16px; background: #161b22; color: var(--text); box-shadow: 0 24px 70px #000a; }
+        #meetingSchedulerDialog::backdrop { background: #05080dcc; }
+        .meeting-scheduler-content { display: grid; gap: 13px; padding: 22px; }
+        .meeting-scheduler-content h2, .meeting-scheduler-content p { margin: 0; }
+        .meeting-scheduler-content p { color: var(--muted); line-height: 1.5; }
+        .meeting-scheduler-content label { display: grid; gap: 7px; }
+        .meeting-scheduler-content input { width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: #0d1117; color: var(--text); }
+        .meeting-scheduler-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+        #meetingSchedulerStatus { min-height: 1.2em; }
         .meeting-participants { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
         .moderation-row {
             display: flex;
@@ -712,6 +728,8 @@
             .meeting-header { flex-direction: column; }
             .meeting-summary { width: 100%; justify-content: space-between; }
             .meeting-participants { grid-template-columns: 1fr; }
+            .scheduled-meeting-actions { align-items: stretch; flex-direction: column; }
+            .scheduled-meeting-actions > * { box-sizing: border-box; width: 100%; }
         }
 
         @media (max-width: 360px) {
@@ -741,6 +759,17 @@
             <a class="danger-button nav-action-link" href="index.html" id="logoutButton">Log Out</a>
         </div>
     </nav>
+
+    <section id="scheduledMeetingCard" class="scheduled-meeting-card" aria-labelledby="scheduledMeetingTitle" hidden>
+        <h2 id="scheduledMeetingTitle">Upcoming live meeting</h2>
+        <span id="scheduleExtensionBadge" class="schedule-extension-badge" hidden></span>
+        <p id="scheduledMeetingTime"></p>
+        <p id="scheduledMeetingCountdown" aria-live="off"></p>
+        <div class="scheduled-meeting-actions">
+            <a class="primary-button" href="meeting.html">Join / Open Room Now</a>
+            <button id="cancelScheduledMeetingButton" class="danger-button" type="button">Cancel Scheduled Meeting</button>
+        </div>
+    </section>
 
     <main class="page">
         <section class="hero">
@@ -881,6 +910,22 @@
 
     <div id="toast" class="hidden" role="status"></div>
 
+    <dialog id="meetingSchedulerDialog" aria-labelledby="meetingSchedulerTitle">
+        <div class="meeting-scheduler-content">
+            <h2 id="meetingSchedulerTitle">Start or schedule a meeting</h2>
+            <p>Start the room now, or choose a future start time for everyone.</p>
+            <div class="meeting-scheduler-actions">
+                <a class="primary-button" href="meeting.html">Start Meeting Now</a>
+                <button id="closeMeetingSchedulerButton" class="secondary-button" type="button">Close</button>
+            </div>
+            <label for="meetingScheduleInput">Set Meeting Start Time <span>(your local time)</span>
+                <input id="meetingScheduleInput" type="datetime-local" required>
+            </label>
+            <button id="saveMeetingScheduleButton" class="primary-button" type="button">Set Meeting Start Time</button>
+            <p id="meetingSchedulerStatus" class="meeting-status" role="status" aria-live="polite"></p>
+        </div>
+    </dialog>
+
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script defer src="/ledger-actions.js"></script>
     <script defer src="/treasurer-lightbox.js"></script>
@@ -891,7 +936,18 @@
         "use strict";
 
         const startMeetingButton = document.getElementById("startMeetingButton");
+        const scheduledMeetingCard = document.getElementById("scheduledMeetingCard");
+        const scheduledMeetingTime = document.getElementById("scheduledMeetingTime");
+        const scheduledMeetingCountdown = document.getElementById("scheduledMeetingCountdown");
+        const scheduleExtensionBadge = document.getElementById("scheduleExtensionBadge");
+        const meetingSchedulerDialog = document.getElementById("meetingSchedulerDialog");
+        const meetingScheduleInput = document.getElementById("meetingScheduleInput");
+        const meetingSchedulerStatus = document.getElementById("meetingSchedulerStatus");
+        const managerSessionToken = window.dtmManagerSessionToken?.() || localStorage.getItem("dtm_manager_session") || sessionStorage.getItem("dtm_manager_session");
         let checkingMeetingStatus = false;
+        let latestMeetingActive = false;
+        let latestMeetingSchedule = null;
+        let scheduledMeetingAt = null;
         function setMeetingButtonState(ongoing) {
             if (!startMeetingButton) return;
             const label = ongoing ? "Join Meeting" : "Start Meeting";
@@ -899,6 +955,37 @@
             startMeetingButton.textContent = label;
             startMeetingButton.setAttribute("aria-label", accessibleLabel);
             startMeetingButton.title = accessibleLabel;
+        }
+        function formatMeetingTime(value) {
+            const date = new Date(value);
+            if (!Number.isFinite(date.getTime())) return "";
+            try { return `${new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Kigali", dateStyle: "full", timeStyle: "short" }).format(date)} (Kigali time)`; }
+            catch { return date.toLocaleString(); }
+        }
+        function updateScheduledMeetingCountdown() {
+            if (!scheduledMeetingAt || scheduledMeetingCard.hidden) return;
+            const remaining = Math.max(0, Math.floor((scheduledMeetingAt - Date.now()) / 1000));
+            const days = Math.floor(remaining / 86400);
+            const hours = Math.floor((remaining % 86400) / 3600);
+            const minutes = Math.floor((remaining % 3600) / 60);
+            const seconds = remaining % 60;
+            const countdown = [days ? `${days}d` : "", hours || days ? `${hours}h` : "", minutes || hours || days ? `${minutes}m` : "", `${seconds}s`].filter(Boolean).join(" ");
+            scheduledMeetingCountdown.textContent = remaining ? `Starts in ${countdown}.` : "The scheduled start time has arrived; waiting for participants.";
+        }
+        function renderScheduledMeeting(schedule) {
+            latestMeetingSchedule = schedule || null;
+            scheduledMeetingAt = Date.parse(schedule?.effective_at);
+            if (!Number.isFinite(scheduledMeetingAt)) {
+                scheduledMeetingAt = null;
+                scheduledMeetingCard.hidden = true;
+                return;
+            }
+            scheduledMeetingTime.textContent = `Scheduled for ${formatMeetingTime(scheduledMeetingAt)}.`;
+            const extensionCount = Number(schedule.extension_count) || 0;
+            scheduleExtensionBadge.hidden = extensionCount < 1;
+            scheduleExtensionBadge.textContent = extensionCount > 0 ? `Postponed +30 min (${extensionCount}/2)` : "";
+            scheduledMeetingCard.hidden = false;
+            updateScheduledMeetingCountdown();
         }
         async function refreshMeetingButtonStatus() {
             if (!startMeetingButton || checkingMeetingStatus) return;
@@ -911,7 +998,9 @@
                 if (!response.ok) return;
                 const status = await response.json();
                 const participantCount = Number(status.participantCount) || 0;
-                setMeetingButtonState(status.active === true || status.ongoing === true || participantCount > 0);
+                latestMeetingActive = status.active === true || status.ongoing === true || participantCount > 0;
+                setMeetingButtonState(latestMeetingActive);
+                renderScheduledMeeting(latestMeetingActive ? null : status.scheduled);
             } catch {
                 // Keep the default or last known label; the meeting button remains available.
             } finally {
@@ -925,6 +1014,69 @@
         document.addEventListener("visibilitychange", () => {
             if (!document.hidden) refreshMeetingButtonStatus();
         });
+        startMeetingButton.addEventListener("click", event => {
+            if (latestMeetingActive || latestMeetingSchedule) return;
+            event.preventDefault();
+            const localMinimum = new Date(Date.now() + 60_000);
+            meetingScheduleInput.min = new Date(localMinimum.getTime() - localMinimum.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+            meetingSchedulerStatus.textContent = "";
+            if (!meetingSchedulerDialog.open) meetingSchedulerDialog.showModal();
+        });
+        document.getElementById("closeMeetingSchedulerButton").addEventListener("click", () => meetingSchedulerDialog.close());
+        document.getElementById("saveMeetingScheduleButton").addEventListener("click", async event => {
+            const button = event.currentTarget;
+            const scheduledAt = new Date(meetingScheduleInput.value);
+            if (!meetingScheduleInput.value || !Number.isFinite(scheduledAt.getTime()) || scheduledAt.getTime() <= Date.now()) {
+                meetingSchedulerStatus.textContent = "Choose a future meeting date and time.";
+                meetingSchedulerStatus.dataset.kind = "error";
+                return;
+            }
+            if (!managerSessionToken) {
+                window.dtmManagerSessionRejected?.();
+                return;
+            }
+            button.disabled = true;
+            try {
+                const response = await fetch("/.netlify/functions/site-admin", {
+                    method: "POST", headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ action: "set_meeting_schedule", scheduled_at: scheduledAt.toISOString(), sessionToken: managerSessionToken })
+                });
+                const result = await response.json().catch(() => ({}));
+                if (response.status === 401) window.dtmManagerSessionRejected?.();
+                if (!response.ok) throw new Error(result.error || "Meeting could not be scheduled.");
+                meetingSchedulerStatus.textContent = "Meeting start time saved.";
+                meetingSchedulerStatus.dataset.kind = "success";
+                meetingScheduleInput.value = "";
+                meetingSchedulerDialog.close();
+                await refreshMeetingButtonStatus();
+            } catch (error) {
+                meetingSchedulerStatus.textContent = error.message;
+                meetingSchedulerStatus.dataset.kind = "error";
+            } finally {
+                button.disabled = false;
+            }
+        });
+        document.getElementById("cancelScheduledMeetingButton").addEventListener("click", async event => {
+            if (!latestMeetingSchedule || !window.confirm("Cancel this scheduled meeting?")) return;
+            const button = event.currentTarget;
+            button.disabled = true;
+            try {
+                const response = await fetch("/.netlify/functions/site-admin", {
+                    method: "POST", headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ action: "cancel_meeting_schedule", sessionToken: managerSessionToken })
+                });
+                const result = await response.json().catch(() => ({}));
+                if (response.status === 401) window.dtmManagerSessionRejected?.();
+                if (!response.ok) throw new Error(result.error || "Scheduled meeting could not be cancelled.");
+                await refreshMeetingButtonStatus();
+            } catch (error) {
+                meetingModerationStatus.textContent = error.message;
+                meetingModerationStatus.dataset.kind = "error";
+            } finally {
+                button.disabled = false;
+            }
+        });
+        window.setInterval(updateScheduledMeetingCountdown, 1000);
 
         const SUPABASE_URL = "https://fedwjrefdabcbbklaafz.supabase.co";
         const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_wL7XncIhcH0fqjL_Mxo4Lg_U5z_2edi";
@@ -979,8 +1131,6 @@
         const clearMeetingChatButton = document.getElementById("clearMeetingChatButton");
         const photosTab = document.getElementById("photosTab");
         const videosTab = document.getElementById("videosTab");
-        const managerSessionToken = window.dtmManagerSessionToken?.() || localStorage.getItem("dtm_manager_session") || sessionStorage.getItem("dtm_manager_session");
-
         let photos = [];
         let videos = [];
         let activeMediaType = "photo";

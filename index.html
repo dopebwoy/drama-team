@@ -496,7 +496,8 @@
             margin-bottom: 20px;
         }
 
-        .meeting-live-copy { display: flex; align-items: flex-start; gap: 14px; }
+        .meeting-live-copy { display: flex; flex: 1 1 auto; align-items: flex-start; gap: 14px; min-width: 0; }
+        .meeting-live-copy > div { min-width: 0; }
 
         .meeting-live-dot {
             flex: 0 0 auto;
@@ -509,9 +510,33 @@
         }
 
         .meeting-live-title { margin: 0; color: #fff; font-size: clamp(1.05rem, 2.3vw, 1.3rem); }
-        .meeting-live-detail { margin: 5px 0 0; color: var(--muted); font: 0.9rem/1.5 system-ui, sans-serif; }
+        .meeting-live-detail { margin: 5px 0 0; color: var(--muted); font: 0.9rem/1.5 system-ui, sans-serif; overflow-wrap: anywhere; }
         .meeting-live-join { flex: 0 0 auto; }
         .meeting-live-card[hidden] { display: none; }
+
+        .meeting-scheduled-card {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 22px;
+            padding: 20px 24px;
+            border: 1px solid rgba(230, 201, 137, 0.42);
+            border-radius: 20px;
+            background: linear-gradient(110deg, rgba(117, 89, 33, 0.22), var(--panel) 68%);
+            box-shadow: 0 18px 42px var(--shadow);
+            margin-bottom: 20px;
+        }
+        .meeting-scheduled-card[hidden] { display: none !important; }
+        .meeting-scheduled-card .meeting-live-dot { background: var(--gold); box-shadow: 0 0 0 6px rgba(230,201,137,.12); }
+        .meeting-countdown { margin: 5px 0 0; color: var(--gold); font: 700 .92rem/1.5 system-ui,sans-serif; }
+        .meeting-scheduled-card .meeting-live-join {
+            flex: 0 0 auto;
+            white-space: nowrap;
+            padding: 12px 18px;
+            border-radius: 12px;
+            font: 700 .95rem/1.2 system-ui, sans-serif;
+            text-align: center;
+        }
 
         footer {
             padding: 30px 0 50px;
@@ -559,6 +584,8 @@
             .latest-card { flex-basis: clamp(155px, 38vw, 190px); }
             .meeting-live-card { align-items: stretch; flex-direction: column; padding: 19px; }
             .meeting-live-join { width: 100%; }
+            .meeting-scheduled-card { align-items: stretch; flex-direction: column; gap: 16px; padding: 19px; }
+            .meeting-scheduled-card .meeting-live-join { align-self: stretch; width: 100%; }
             .ongoing-event-card { align-items: stretch; flex-direction: column; padding: 21px 19px; }
             .ongoing-event-button { width: 100%; text-align: center; }
         }
@@ -650,6 +677,17 @@
                         </div>
                     </div>
                     <a class="btn btn-primary meeting-live-join" href="meeting.html">injira muri meet</a>
+                </div>
+                <div class="meeting-scheduled-card" id="meetingScheduledCard" hidden>
+                    <div class="meeting-live-copy">
+                        <span class="meeting-live-dot" aria-hidden="true"></span>
+                        <div>
+                            <h2 class="meeting-live-title">Meeting is upcoming soon</h2>
+                            <p class="meeting-live-detail" id="meetingScheduledTime"></p>
+                            <p class="meeting-countdown" id="meetingCountdown" aria-live="polite"></p>
+                        </div>
+                    </div>
+                    <a class="btn btn-primary meeting-live-join" href="meeting.html">Open meeting room</a>
                 </div>
 
                 <div class="latest-header">
@@ -924,7 +962,46 @@
         (() => {
             const card = document.getElementById("meetingLiveCard");
             const detail = document.getElementById("meetingLiveDetail");
+            const scheduledCard = document.getElementById("meetingScheduledCard");
+            const scheduledTime = document.getElementById("meetingScheduledTime");
+            const countdown = document.getElementById("meetingCountdown");
             let checking = false;
+            let scheduledEffectiveAt = null;
+
+            function formatMeetingDate(value) {
+                const date = new Date(value);
+                if (!Number.isFinite(date.getTime())) return "";
+                try { return `${new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Kigali", dateStyle: "full", timeStyle: "short" }).format(date)} (Kigali time)`; }
+                catch { return date.toLocaleString(); }
+            }
+
+            function formatRemaining(milliseconds) {
+                const total = Math.max(0, Math.floor(milliseconds / 1000));
+                const days = Math.floor(total / 86400);
+                const hours = Math.floor((total % 86400) / 3600);
+                const minutes = Math.floor((total % 3600) / 60);
+                const seconds = total % 60;
+                return [days ? `${days}d` : "", hours || days ? `${hours}h` : "", minutes || hours || days ? `${minutes}m` : "", `${seconds}s`].filter(Boolean).join(" ");
+            }
+
+            function updateMeetingCountdown() {
+                if (!scheduledEffectiveAt || scheduledCard.hidden) return;
+                const remaining = scheduledEffectiveAt - Date.now();
+                countdown.textContent = remaining > 0 ? `Starts in ${formatRemaining(remaining)}` : "The scheduled start time has arrived. Refreshing meeting status…";
+            }
+
+            function showScheduledMeeting(schedule) {
+                const effectiveAt = Date.parse(schedule?.effective_at);
+                if (!Number.isFinite(effectiveAt)) {
+                    scheduledEffectiveAt = null;
+                    scheduledCard.hidden = true;
+                    return;
+                }
+                scheduledEffectiveAt = effectiveAt;
+                scheduledTime.textContent = `Scheduled for ${formatMeetingDate(effectiveAt)}.`;
+                scheduledCard.hidden = false;
+                updateMeetingCountdown();
+            }
 
             async function refreshMeetingStatus() {
                 if (checking) return;
@@ -936,20 +1013,30 @@
                     });
                     if (!response.ok) {
                         card.hidden = true;
+                        scheduledCard.hidden = true;
                         return;
                     }
 
                     const status = await response.json();
                     const count = Number(status.participantCount) || 0;
-                    if (!status.ongoing || count < 1) {
-                        card.hidden = true;
+                    if (status.active === true || status.ongoing === true || count > 0) {
+                        scheduledEffectiveAt = null;
+                        scheduledCard.hidden = true;
+                        detail.textContent = `${count} ${count === 1 ? "person is" : "people are"} in the meet now.`;
+                        card.hidden = false;
                         return;
                     }
 
-                    detail.textContent = `${count} ${count === 1 ? "person is" : "people are"} in the meet now.`;
-                    card.hidden = false;
+                    card.hidden = true;
+                    if (status.scheduled) {
+                        showScheduledMeeting(status.scheduled);
+                    } else {
+                        scheduledEffectiveAt = null;
+                        scheduledCard.hidden = true;
+                    }
                 } catch {
                     card.hidden = true;
+                    scheduledCard.hidden = true;
                 } finally {
                     checking = false;
                 }
@@ -957,6 +1044,7 @@
 
             refreshMeetingStatus();
             window.setInterval(refreshMeetingStatus, 30000);
+            window.setInterval(updateMeetingCountdown, 1000);
             document.addEventListener("visibilitychange", () => {
                 if (!document.hidden) refreshMeetingStatus();
             });

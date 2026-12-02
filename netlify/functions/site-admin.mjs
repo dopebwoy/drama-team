@@ -23,11 +23,15 @@ async function handleSiteAdminRequest(request) {
   let body = {};
   if (request.method === 'POST') try { body = await request.json(); } catch { return json({ error: 'Invalid JSON.' }, 400); }
   const action = request.method === 'GET' ? new URL(request.url).searchParams.get('action') : body.action;
+  const managerActions = ['manager-state', 'set_meeting_schedule', 'cancel_meeting_schedule'];
+  if (['set_meeting_schedule', 'cancel_meeting_schedule'].includes(action) && request.method !== 'POST') {
+    return json({ error: 'Meeting schedule changes require POST.' }, 405);
+  }
   const localDeveloper = isLocalDeveloperRequest(request);
   let cfg;
   try { cfg = config(); } catch { return json({ error: 'Site controls are not configured.' }, 503); }
   try {
-    if (!['status','register-device','developer-login','device-state','manager-state'].includes(action) && !action?.startsWith('developer-')) {
+    if (!['status','register-device','developer-login','device-state', ...managerActions].includes(action) && !action?.startsWith('developer-')) {
       const gate = await enforceRequest(request);
       if (gate.error) return gate.error;
     }
@@ -66,11 +70,41 @@ async function handleSiteAdminRequest(request) {
     }
     const devAuth = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') || body.developerToken;
     if (action?.startsWith('developer-') && !localDeveloper && !validDeveloperToken(devAuth)) return json({ error: 'Developer authorization required.' }, 401);
-    const managerAuth = action === 'manager-state' ? await manager(request, body) : null;
-    if (action === 'manager-state' && !managerAuth) return json({ error: 'Umukomite sign-in required.' }, 401);
+    const managerAuth = managerActions.includes(action) ? await manager(request, body) : null;
+    if (managerActions.includes(action) && !managerAuth) return json({ error: 'A valid Umukomite sign-in is required.' }, 401);
     if (action === 'manager-state') {
       const rows = await db(cfg, 'site_settings', 'select=key,value&key=in.(site_paused,whatsapp_group_url)');
       return json({ paused: rows?.find(x => x.key === 'site_paused')?.value === true, whatsappUrl: sanitizeUrl(rows?.find(x => x.key === 'whatsapp_group_url')?.value) });
+    }
+    if (action === 'set_meeting_schedule') {
+      const scheduledAtValue = typeof body.scheduled_at === 'string' ? body.scheduled_at.trim() : '';
+      const scheduledAt = Date.parse(scheduledAtValue);
+      if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(scheduledAtValue) || !Number.isFinite(scheduledAt) || scheduledAt <= Date.now()) {
+        return json({ error: 'Choose a future meeting date and time.' }, 400);
+      }
+      const now = new Date().toISOString();
+      const schedule = {
+        status: 'scheduled',
+        scheduled_at: new Date(scheduledAt).toISOString(),
+        effective_at: new Date(scheduledAt).toISOString(),
+        extension_count: 0,
+        created_by: cleanString(managerAuth.name, 80) || 'Umukomite',
+        updated_at: now
+      };
+      const saved = await db(cfg, 'site_settings', 'on_conflict=key&select=key,value', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+        body: JSON.stringify({ key: 'scheduled_meeting', value: schedule })
+      });
+      if (!saved?.some(row => row.key === 'scheduled_meeting')) return json({ error: 'Meeting schedule was not saved.' }, 503);
+      return json({ ok: true, scheduled: schedule });
+    }
+    if (action === 'cancel_meeting_schedule') {
+      await db(cfg, 'site_settings', 'key=eq.scheduled_meeting', {
+        method: 'DELETE',
+        headers: { Prefer: 'return=minimal' }
+      });
+      return json({ ok: true, scheduled: null });
     }
     if (action === 'developer-mass-delete-alert') {
       const row = (await db(cfg, 'site_settings', 'select=value&key=eq.mass_delete_alert&limit=1'))?.[0];

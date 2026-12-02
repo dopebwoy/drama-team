@@ -56,6 +56,8 @@
     .meeting-messages { display:grid; gap:5px; max-height:130px; overflow-y:auto; margin:8px 0; }
     .meeting-messages:empty { display:none }
     .meeting-message { margin:0; padding:7px 10px; border:1px solid #303943; border-radius:8px; background:#111820; color:var(--muted); font-size:.88rem }
+    .scheduled-meeting-notice { box-sizing:border-box; width:100%; min-width:0; margin:0 0 14px; padding:10px 12px; border:1px solid #66552f; border-radius:10px; background:#211d14; color:var(--gold); line-height:1.45; overflow-wrap:anywhere; }
+    .scheduled-meeting-notice[hidden] { display:none !important; }
     #meetingJoinPanel[hidden], #meetingChatPanel[hidden] { display:none !important }
     .meeting-chat-card { display:grid; gap:12px; margin:0 0 18px; padding:16px; border:1px solid #53645f; border-radius:14px; background:linear-gradient(145deg,#152421,#151c24 68%); }
     .meeting-chat-heading { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
@@ -101,6 +103,7 @@
           <button id="chatSendButton" type="submit">Send</button>
         </form>
       </section>
+      <p id="upcomingMeetingNotice" class="scheduled-meeting-notice" role="status" aria-live="polite" hidden></p>
       <aside id="meetingLeaders" class="meeting-leaders" data-empty="true" role="status" aria-live="polite">
         <strong class="meeting-leaders-title">Meeting Leaders</strong>
         <span id="meetingLeaderNames" class="meeting-leaders-names">No leaders assigned yet</span>
@@ -128,6 +131,7 @@
     const chatSendButton = document.getElementById('chatSendButton');
     const chatMessagesEl = document.getElementById('chatMessages');
     const chatStatusEl = document.getElementById('meetingChatStatus');
+    const upcomingMeetingNotice = document.getElementById('upcomingMeetingNotice');
     const nameInput = document.getElementById('participantName');
     const joinButton = document.getElementById('joinButton');
     const statusEl = document.getElementById('status');
@@ -158,6 +162,7 @@
     let chatInitialLoadComplete = false;
     let chatRealtimeBuffer = new Map();
     let chatDeleteRefreshTimer;
+    let scheduledMeetingAt = null;
     const meetingNavigationLinks = new Map();
     let meetingStateChannel;
     let publishedMeetingState = false;
@@ -383,6 +388,35 @@
     function setStatus(message, kind = '') {
       statusEl.textContent = message;
       statusEl.dataset.kind = kind;
+    }
+
+    function formatScheduledMeetingTime(value) {
+      const date = new Date(value);
+      if (!Number.isFinite(date.getTime())) return '';
+      try { return `${new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Kigali', dateStyle: 'full', timeStyle: 'short' }).format(date)} (Kigali time)`; }
+      catch { return date.toLocaleString(); }
+    }
+
+    function updateScheduledMeetingNotice() {
+      if (!scheduledMeetingAt || upcomingMeetingNotice.hidden) return;
+      const remaining = Math.max(0, Math.floor((scheduledMeetingAt - Date.now()) / 1000));
+      const hours = Math.floor(remaining / 3600);
+      const minutes = Math.floor((remaining % 3600) / 60);
+      const seconds = remaining % 60;
+      const countdown = [hours ? `${hours}h` : '', minutes || hours ? `${minutes}m` : '', `${seconds}s`].filter(Boolean).join(' ');
+      upcomingMeetingNotice.textContent = `Upcoming meeting: ${formatScheduledMeetingTime(scheduledMeetingAt)} · starts in ${countdown}.`;
+    }
+
+    async function refreshScheduledMeetingNotice() {
+      try {
+        const response = await fetch('/.netlify/functions/livekit-status', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+        if (!response.ok) return;
+        const status = await response.json();
+        const active = status.active === true || status.ongoing === true || Number(status.participantCount) > 0;
+        scheduledMeetingAt = !active && status.scheduled ? Date.parse(status.scheduled.effective_at) : null;
+        upcomingMeetingNotice.hidden = !Number.isFinite(scheduledMeetingAt);
+        updateScheduledMeetingNotice();
+      } catch { /* Keep the latest schedule notice while the status service is unavailable. */ }
     }
 
     function displayMeetingLeaders(leaders) {
@@ -883,6 +917,13 @@
     window.addEventListener('beforeunload', markPageLeaving);
     window.addEventListener('pagehide', markPageLeaving);
     window.addEventListener('pageshow', () => { isPageLeaving = false; });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) void refreshScheduledMeetingNotice();
+    });
+    window.setInterval(updateScheduledMeetingNotice, 1000);
+    window.setInterval(() => {
+      if (!document.hidden) void refreshScheduledMeetingNotice();
+    }, 30000);
 
     async function restoreActiveMeetingOrCheckConfiguration() {
       const saved = readActiveMeetingSession();
@@ -905,6 +946,7 @@
       form.requestSubmit();
     }
 
+    void refreshScheduledMeetingNotice();
     void restoreActiveMeetingOrCheckConfiguration();
   </script>
 </body>

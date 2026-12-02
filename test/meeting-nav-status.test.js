@@ -36,6 +36,20 @@ for (const [page, buttonId] of [['umukomite.html', 'startMeetingButton'], ['stor
       setAttribute(name, value) { this.attributes[name] = value; }
     };
     const otherControl = { disabled: false, addEventListener() {} };
+    const extraElements = new Map();
+    for (const id of [
+      'meetingScheduleNotice', 'scheduledMeetingCard', 'scheduledMeetingTime', 'scheduledMeetingCountdown',
+      'scheduleExtensionBadge', 'meetingSchedulerDialog', 'meetingScheduleInput', 'meetingSchedulerStatus',
+      'closeMeetingSchedulerButton', 'saveMeetingScheduleButton', 'cancelScheduledMeetingButton', 'meetingModerationStatus'
+    ]) {
+      extraElements.set(id, {
+        hidden: true, textContent: '', title: '', value: '', min: '', open: false,
+        dataset: {}, attributes: {}, disabled: false, handlers: {},
+        addEventListener(type, handler) { this.handlers[type] = handler; },
+        setAttribute(name, value) { this.attributes[name] = value; },
+        showModal() { this.open = true; }, close() { this.open = false; }
+      });
+    }
     const documentHandlers = {};
     const intervals = [];
     let domReady;
@@ -47,6 +61,7 @@ for (const [page, buttonId] of [['umukomite.html', 'startMeetingButton'], ['stor
       addEventListener(type, handler) { documentHandlers[type] = handler; },
       getElementById(id) {
         if (id === buttonId) return button;
+        if (extraElements.has(id)) return extraElements.get(id);
         if (id === 'defaults' || id === 'videoDefaults') return { textContent: '' };
         return null;
       },

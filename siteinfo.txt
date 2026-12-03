@@ -1,0 +1,133 @@
+DRAMA TEAM FAMILY WEBSITE - LIVING PROJECT CONTEXT
+
+AI INSTRUCTION: HOW TO SCAN AND KEEP THIS FILE CURRENT
+
+When I ask you to scan, review, audit, check up, or refresh this website, use this file as background, not as proof that the project is still the same. First inspect the current workspace and compare the real code with this document. Then perform a thorough website and project checkup and update this file so it accurately describes the project's current structure, behavior, technologies, and known status.
+
+For each requested checkup:
+1. Inspect the current file inventory and Git status. Read the relevant source, configuration, database schema, deployment setup, and existing tests. Follow important links between browser pages, API routes, storage, and database tables. Do not rely only on filenames or on this old summary.
+2. Review the whole application: public pages and navigation; manager and member flows; browser scripts; server functions; authentication and access control; database and storage setup; PWA and offline behavior; deployment and environment configuration; accessibility, privacy, security, and performance concerns visible in the code.
+3. Check that page links, script references, API paths, configuration, and documented environment requirements agree with the current implementation. Identify missing setup steps and features that depend on external services.
+4. If I ask for a full checkup, run existing non-destructive local project checks and tests when available. Record exactly what ran and the outcome. Do not run database migrations, upload or configure cloud resources, send messages, deploy, or change production data unless I explicitly ask.
+5. If I ask only for a scan or report, do not silently change application behavior. Update this file with verified findings and recommendations. If I also ask you to fix issues, make the requested safe code changes, verify them as appropriate, and then update this file to describe the resulting project.
+6. Keep this document concise enough to paste into another AI, but detailed enough to explain the architecture and identify the important files. Replace stale information instead of appending duplicate summaries. Add newly created files and remove files that no longer exist.
+7. Never copy values from .env, private keys, passwords, tokens, service-role credentials, or other secrets into this file. Describe configuration by variable name or purpose only. Do not expose local developer-console secrets.
+8. Finish by recording the date of the scan, the scope inspected, checks actually run, confirmed issues, fixes made, and anything that could not be verified. Distinguish code inspection from a live deployment or external-service check.
+
+When working on this project, treat the current source code and configuration as authoritative. Preserve existing features unless I ask to change them. Explain important changes and verification results plainly.
+
+CURRENT PROJECT OVERVIEW
+
+Last refreshed: 2026-12-03
+Scope: source and configuration inventory reviewed in the local workspace. No tests, build, live deployment, or external service checks were run during this refresh.
+
+PROJECT PURPOSE AND TECHNOLOGY
+
+Drama Team Family is a website and installable app for the Drama Team community at ES Rugabano in Rwanda. It provides a public homepage, photo and video gallery, family contribution tracking, live meetings, member contact support, and manager tools.
+
+The frontend is built with standard HTML, CSS, and browser JavaScript, with styles and page-specific scripts mostly embedded in the HTML pages. There is no React, Vue, or frontend compilation framework. Netlify serves the static site and runs backend serverless functions. The server-side JavaScript uses Node.js ES modules and Node.js 20 or later. Supabase provides PostgreSQL data, Realtime, and some file storage. Backblaze B2 stores private video files, deleted media archives, and downloadable installers. LiveKit powers live video meetings. Web Push and VAPID keys power browser notifications. Browser pages load Supabase JavaScript from jsDelivr and the LiveKit browser SDK from esm.sh. The Supabase Edge Function is TypeScript on Deno and uses the AWS S3 SDK and request presigner to create signed URLs for B2's S3-compatible API.
+
+MAIN WEBSITE PAGES
+
+- index.html: homepage with community information, latest gallery uploads, active contribution event, meeting status, and app installation options.
+- store.html: grouped photo and video gallery with upload, browsing, preview, download, and video thumbnail features. Video bytes are stored in private B2; Supabase stores metadata and related images or thumbnails.
+- about.html: community mission, website features, and member guide.
+- contact.html: public contact form.
+- contributions.html: active fundraising event, MTN MoMo contribution instructions, payment claims, comments, and payment status.
+- login.html: member and Umukomite login flows, device registration, and push notification settings.
+- meeting.html: LiveKit room with camera, microphone, screen sharing, participant controls, and live chat.
+- umukomite.html: manager dashboard for gallery media, contributions and payments, meeting scheduling and moderation, and device/member administration.
+- manager.html: authorized manager inbox for contact messages.
+- terms.html and terms.txt: terms of use in HTML and plain text.
+- 404.html and offline.html: not-found and offline pages.
+- dev-secret.html: local-only developer console. It is ignored by Git and Netlify redirects its URL to the 404 page. Do not publish or copy its private configuration.
+- google331ddd0866189785.html: Google site verification file.
+
+SHARED BROWSER JAVASCRIPT
+
+- guard.js: registers devices and checks site pause, blocks, meeting bans, and manager sessions before revealing protected pages.
+- ledger-actions.js: adds contribution ledger interactions, including context-menu and touch controls.
+- meeting-float.js: creates a draggable floating meeting card and shares meeting state between tabs through browser storage and BroadcastChannel.
+- pwa.js: handles install prompts, browser-specific installation guidance, installer downloads, and a site visit reminder.
+- sw.js: service worker for caching, offline support, download handling, and notification interactions.
+- treasurer-lightbox.js: lightbox behavior for treasurer photos.
+
+NETLIFY SERVERLESS FUNCTIONS
+
+- netlify/functions/site-admin.mjs: device registration/status, manager session state, meeting schedules, site settings, archives, and developer administration.
+- manager-login.mjs: verifies Umukomite credentials and issues signed manager sessions.
+- contributions.mjs: public contribution data and event, payment, comment, PIN-protected approval, rejection, and treasurer phone-change actions.
+- contact-submit.mjs: validates and saves contact form messages.
+- contact-messages.mjs: lets an authorized manager list contact messages and mark them read.
+- livekit-token.mjs: creates room access tokens after device and role checks.
+- livekit-status.mjs: reports meeting status and handles schedule expiration state.
+- livekit-moderate.mjs: lists participants and applies manager moderation actions.
+- meeting-chat.mjs: validates and saves meeting chat; authorized managers can clear and archive chat.
+- gallery-media-delete.mjs: archives selected gallery media to B2 before deleting its active records/files.
+- push-config.mjs: returns the public VAPID key.
+- push-subscribe.mjs and push-unsubscribe.mjs: save and remove browser push subscriptions.
+- send-quarterly-reminders.mjs: scheduled web push reminder sender.
+- app-download.mjs: creates short-lived signed B2 download links for Android and Windows installers.
+
+SERVER HELPERS IN netlify/
+
+- contributions-api.mjs: shared Supabase REST access, device-token verification, pause checks, manager verification, contribution helpers, PIN hashing, and treasurer photo storage.
+- manager-session.mjs: signs and verifies manager sessions and checks session versions.
+- moderation-policy.mjs: classifies LiveKit participant roles and defines manager removal permissions.
+- b2-storage.mjs: Backblaze B2 authorization, file listing/copy/upload/delete, and signed downloads.
+- push-utils.mjs: push-related Supabase requests and calendar date helpers.
+- local-dev.mjs: local-only developer request checks and CORS handling.
+
+SUPABASE SCHEMAS AND FUNCTIONS
+
+- supabase/dtm-contributions.sql: contribution events, payments, comments, treasurer requests, site settings, and device registry tables and access rules.
+- supabase/contact-messages.sql: contact inbox table and indexes.
+- supabase/meeting-chat.sql: live meeting chat, deleted chat archive, access rules, and Realtime publication setup.
+- supabase/push_subscriptions.sql: private browser push subscription records.
+- supabase/deleted-media-archive.sql: metadata for deleted photos and videos archived in B2.
+- supabase/gallery-groups.sql: gallery group-title columns, validation, indexes, and video insert policy.
+- supabase/videos.sql: video metadata schema for private B2 files.
+- supabase/functions/get-upload-url/index.ts: Deno Edge Function that signs B2 video upload and playback requests.
+- supabase/config.toml: Supabase Edge Function configuration.
+- supabase/b2-cors-rules.json: B2 CORS rules for browser uploads and reads.
+
+TOOLS, DEPLOYMENT, AND PROJECT CONFIGURATION
+
+- package.json: Node version requirement, local scripts, build/predeploy check, tests, installer upload, LiveKit check, B2 CORS setup, and VAPID tools. Runtime package dependencies are livekit-server-sdk and web-push.
+- package-lock.json: locked npm dependency versions.
+- netlify.toml: static publish directory, Netlify Functions directory and esbuild bundler, headers, redirects, and local development settings. The build runs the local-only-file predeploy check.
+- .env.example: documents required server configuration categories for Supabase, LiveKit, manager sessions, local developer tools, VAPID push, and Backblaze B2. Actual secret values belong only in private environment configuration.
+- .gitignore: excludes local secrets, the local developer console, generated folders, and installer downloads.
+- siteinfo.txt: this living project overview and reusable AI instruction for future full scans and refreshes.
+- scripts/dev-server.mjs: starts local Netlify development.
+- scripts/check-local-only-files.mjs: checks local-only files before deployment.
+- scripts/check-livekit.mjs and scripts/check-push-setup.mjs: integration setup checks.
+- scripts/configure-b2-cors.mjs: configures B2 CORS.
+- scripts/generate-vapid-keys.mjs: creates VAPID key pairs.
+- scripts/upload-installers-b2.mjs: uploads installer files to B2.
+- drama-team-fam.iss: Inno Setup definition for a Windows installer.
+- site.webmanifest: install identity, icons, display settings, and colors for the PWA.
+- robots.txt and sitemap.xml: crawler rules and public page URLs.
+- .vscode/settings.json: workspace editor setting.
+- .well-known/README.txt: explains Android Digital Asset Links setup.
+- .well-known/assetlinks.json: currently an empty array placeholder; Android App Links verification needs the real app package and signing certificate statement.
+
+IMAGES AND LOCAL INSTALLER ARTIFACTS
+
+- photos/logo.png, photos/imageonindex.png, photos/backonlogin.jpg, and photos/backoncontact.jpg: site branding and page imagery.
+- photos/apple-touch-icon.png, photos/app-icon-192.png, and photos/app-icon-512.png: mobile and PWA icons.
+- downloads/.gitkeep: keeps the local downloads directory in source control.
+- downloads/Drama Team family.apk and downloads/Drama-Team-Setup.exe: local Android and Windows installer artifacts; installer binaries are ignored by Git.
+- Output/mysetup.exe: local installer artifact, not application source.
+- node_modules/ and .netlify/ are generated/local tool data and should not be inventoried as application source.
+
+AUTOMATED TESTS
+
+Node tests are in test/: app-download.test.js, contact-messages.test.js, contributions-pin.test.js, deleted-media-archive.test.js, livekit-moderate.test.js, livekit-token.test.js, manager-moderation.test.js, manager-name-update.test.js, manager-password-setting.test.js, meeting-chat.test.js, meeting-float.test.js, meeting-media.test.js, meeting-nav-status.test.js, meeting-rejoin.test.js, meeting-scheduler.test.js, page-inline-scripts.test.js, pwa-downloads.test.js, pwa-install.test.js, and treasurer-photo.test.js. They cover downloads, contact inbox, contribution approvals, deleted-media archival, meeting tokens/chat/moderation/scheduling/UI, manager sessions, PWA behavior, inline scripts, and treasurer photos.
+
+CURRENT CHECKUP NOTES
+
+- This refresh was based on local source and configuration inspection; tests and build checks were not run.
+- Live Netlify deployment health and credentials/configuration for Supabase, B2, LiveKit, and push services were not verified.
+- Android App Links metadata remains an empty placeholder in .well-known/assetlinks.json.
+- No application source code was changed as part of this refresh; this file is the project-context document to keep current during future requested scans.

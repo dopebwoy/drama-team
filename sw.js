@@ -1,4 +1,4 @@
-const CACHE_NAME = 'drama-team-shell-v5';
+const CACHE_NAME = 'drama-team-shell-v6';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -7,10 +7,13 @@ const APP_SHELL = [
   '/contact.html',
   '/contributions.html',
   '/store.html',
+  '/store.css',
+  '/store.js',
   '/login.html',
   '/meeting.html',
   '/404.html',
   '/pwa.js',
+  '/meeting-float.js',
   '/sw.js',
   '/guard.js',
   '/photos/logo.png',
@@ -31,12 +34,16 @@ function isStaticAsset(request, url) {
 
 async function cacheShell() {
   const cache = await caches.open(CACHE_NAME);
-  await Promise.all(APP_SHELL.map(async path => {
-    try {
-      const response = await fetch(path, { cache: 'reload' });
-      if (response.ok && response.type === 'basic') await cache.put(path, response);
-    } catch { /* An individual unavailable asset should not prevent worker installation. */ }
-  }));
+  const batchSize = 3;
+  for (let offset = 0; offset < APP_SHELL.length; offset += batchSize) {
+    const batch = APP_SHELL.slice(offset, offset + batchSize);
+    await Promise.all(batch.map(async path => {
+      try {
+        const response = await fetch(path, { cache: 'reload' });
+        if (response.ok && response.type === 'basic') await cache.put(path, response);
+      } catch { /* An individual unavailable asset should not prevent worker installation. */ }
+    }));
+  }
 }
 
 self.addEventListener('install', event => {
@@ -88,9 +95,233 @@ self.addEventListener('fetch', event => {
   event.respondWith((async () => {
     const cache = await cachePromise;
     const cached = await cache.match(event.request);
-    if (cached && ['image', 'font'].includes(event.request.destination)) return cached;
+    if (cached) return cached;
     return await refresh || cached || Response.error();
   })());
+});
+
+const PHOTO_QUEUE_DB = 'dtm-photo-upload-queue';
+const PHOTO_QUEUE_STORE = 'pending';
+
+function openPhotoQueueDb() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(PHOTO_QUEUE_DB, 1);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('Could not open the photo upload queue.'));
+  });
+}
+
+async function photoQueueTransaction(mode, operation) {
+  const db = await openPhotoQueueDb();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(PHOTO_QUEUE_STORE, mode);
+    let result;
+    transaction.oncomplete = () => resolve(result);
+    transaction.onerror = () => reject(transaction.error || new Error('Could not update the photo upload queue.'));
+    transaction.onabort = () => reject(transaction.error || new Error('The photo upload queue update was cancelled.'));
+    try {
+      result = operation(transaction.objectStore(PHOTO_QUEUE_STORE));
+    } catch (error) {
+      transaction.abort();
+      reject(error);
+    }
+  });
+}
+
+async function getPendingPhotoUploadBatch(limit = 2) {
+  let items = [];
+  await photoQueueTransaction('readonly', store => {
+    const request = store.openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor || items.length >= limit) return;
+      items.push(cursor.value);
+      if (items.length < limit) cursor.continue();
+    };
+  });
+  return items.sort((a, b) => a.createdAt - b.createdAt);
+}
+
+async function getPendingPhotoUploadCount() {
+  let count = 0;
+  await photoQueueTransaction('readonly', store => {
+    const request = store.count();
+    request.onsuccess = () => { count = request.result || 0; };
+  });
+  return count;
+}
+
+async function claimPendingPhotoUpload(id) {
+  let claimed = null;
+  const leaseToken = crypto.randomUUID();
+  await photoQueueTransaction('readwrite', store => {
+    const request = store.get(id);
+    request.onsuccess = () => {
+      const item = request.result;
+      if (!item || item.leaseUntil > Date.now()) return;
+      item.leaseUntil = Date.now() + 5 * 60 * 1000;
+      item.leaseToken = leaseToken;
+      store.put(item);
+      claimed = { ...item, leaseToken };
+    };
+  });
+  return claimed;
+}
+
+async function releasePendingPhotoUpload(id, leaseToken) {
+  await photoQueueTransaction('readwrite', store => {
+    const request = store.get(id);
+    request.onsuccess = () => {
+      const item = request.result;
+      if (!item || item.leaseToken !== leaseToken) return;
+      item.leaseUntil = 0;
+      delete item.leaseToken;
+      store.put(item);
+    };
+  });
+}
+
+async function deletePendingPhotoUpload(id) {
+  await photoQueueTransaction('readwrite', store => store.delete(id));
+}
+
+function photoUploadHeaders(item, extra = {}) {
+  return {
+    apikey: item.publishableKey,
+    Authorization: `Bearer ${item.publishableKey}`,
+    ...extra
+  };
+}
+
+async function findPhotoByHash(item) {
+  const baseUrl = item.supabaseUrl.replace(/\/$/, '');
+  const query = new URLSearchParams({
+    select: 'id',
+    file_hash: `eq.${item.fileHash}`,
+    limit: '1'
+  });
+  const response = await fetch(`${baseUrl}/rest/v1/photos?${query}`, {
+    headers: photoUploadHeaders(item, { Accept: 'application/json' }),
+    cache: 'no-store'
+  });
+  if (!response.ok) throw new Error(`Could not check for duplicate photo (${response.status}).`);
+  return (await response.json())[0] || null;
+}
+
+function photoObjectUrl(item, path) {
+  const baseUrl = item.supabaseUrl.replace(/\/$/, '');
+  const encodedPath = path.split('/').map(encodeURIComponent).join('/');
+  return `${baseUrl}/storage/v1/object/photos/${encodedPath}`;
+}
+
+async function uploadPhotoObjectInBackground(item, path, blob, contentType, cacheControl) {
+  const response = await fetch(photoObjectUrl(item, path), {
+    method: 'POST',
+    headers: photoUploadHeaders(item, {
+      'Content-Type': contentType,
+      'cache-control': cacheControl,
+      'x-upsert': 'true'
+    }),
+    body: blob
+  });
+  if (!response.ok) {
+    const message = await response.text();
+    throw new Error(message || `Photo storage upload failed (${response.status}).`);
+  }
+}
+
+function photoFileNameWithTitle(fileName, title) {
+  const extension = String(fileName).match(/(\.[^./\\]+)$/)?.[1] || '';
+  const cleanTitle = String(title || '').trim();
+  if (!cleanTitle) return fileName;
+  const baseTitle = extension && cleanTitle.toLowerCase().endsWith(extension.toLowerCase())
+    ? cleanTitle.slice(0, -extension.length)
+    : cleanTitle;
+  return `${baseTitle}${extension}`;
+}
+
+async function deleteBackgroundPhotoObject(item, path) {
+  const response = await fetch(photoObjectUrl(item, path), {
+    method: 'DELETE',
+    headers: photoUploadHeaders(item)
+  });
+  if (!response.ok) throw new Error(`Could not remove duplicate photo object (${response.status}).`);
+}
+
+async function uploadPendingPhotoInBackground(item) {
+  if (!item.supabaseUrl || !item.publishableKey || !item.file || !item.thumbnail) {
+    throw new Error('A queued photo is missing its upload data.');
+  }
+  if (await findPhotoByHash(item)) return;
+
+  await uploadPhotoObjectInBackground(item, item.storagePath, item.file, item.fileType, '3600');
+  await uploadPhotoObjectInBackground(item, item.thumbnailPath, item.thumbnail, 'image/webp', '31536000');
+  const baseUrl = item.supabaseUrl.replace(/\/$/, '');
+  const response = await fetch(`${baseUrl}/rest/v1/photos`, {
+    method: 'POST',
+    headers: photoUploadHeaders(item, {
+      'Content-Type': 'application/json',
+      Prefer: 'return=minimal'
+    }),
+    body: JSON.stringify({
+      file_name: photoFileNameWithTitle(item.fileName, item.displayTitle),
+      group_title: item.groupTitle,
+      storage_path: item.storagePath,
+      uploaded_by: 'anonymous',
+      file_hash: item.fileHash,
+      file_size: item.fileSize
+    })
+  });
+  if (response.status === 409) {
+    if (await findPhotoByHash(item)) {
+      const cleanup = await Promise.allSettled([
+        deleteBackgroundPhotoObject(item, item.storagePath),
+        deleteBackgroundPhotoObject(item, item.thumbnailPath)
+      ]);
+      cleanup.filter(result => result.status === 'rejected')
+        .forEach(result => console.warn('Could not clean up duplicate photo storage:', result.reason));
+      return;
+    }
+  }
+  if (!response.ok) {
+    const message = await response.text();
+    throw new Error(message || `Could not save the photo gallery record (${response.status}).`);
+  }
+}
+
+async function resumePendingPhotoUploads() {
+  const queue = await getPendingPhotoUploadBatch(2);
+  let completed = 0;
+  let failures = 0;
+  for (const queuedItem of queue) {
+    const item = await claimPendingPhotoUpload(queuedItem.id);
+    if (!item) continue;
+    try {
+      await uploadPendingPhotoInBackground(item);
+      await deletePendingPhotoUpload(item.id);
+      completed++;
+    } catch (error) {
+      failures++;
+      console.error(`Background photo upload failed for ${item.fileName}:`, error);
+      try {
+        await releasePendingPhotoUpload(item.id, item.leaseToken);
+      } catch (releaseError) {
+        console.error(`Could not release the photo upload queue item ${item.id}:`, releaseError);
+      }
+    }
+  }
+
+  if (completed) {
+    const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    clients.forEach(client => client.postMessage({ type: 'dtm-photo-upload-complete' }));
+  }
+  const remaining = await getPendingPhotoUploadCount();
+  if (failures) throw new Error(`${failures} background photo upload${failures === 1 ? '' : 's'} need another retry.`);
+  if (remaining) throw new Error('More photo uploads remain queued for the next background batch.');
+}
+
+self.addEventListener('sync', event => {
+  if (event.tag === 'dtm-photo-upload') event.waitUntil(resumePendingPhotoUploads());
 });
 
 self.addEventListener('push', event => {

@@ -79,11 +79,15 @@
     return `${deviceId}|${name}|${role}`;
   }
   function readFreshCache() {
+    const cache = readCachedAccess();
+    const age = Date.now() - Number(cache?.checkedAt);
+    return cache && age >= 0 && age < cacheLifetimeMs ? cache : null;
+  }
+  function readCachedAccess() {
     try {
       const cache = JSON.parse(sessionStorage.getItem(cacheKey) || 'null');
-      const age = Date.now() - Number(cache?.checkedAt);
-      if (cache && cache.identity === currentIdentity() && age >= 0 && age < cacheLifetimeMs && cache.state) return cache;
-      sessionStorage.removeItem(cacheKey);
+      if (cache?.identity === currentIdentity() && cache.state) return cache;
+      if (cache) sessionStorage.removeItem(cacheKey);
     } catch { try { sessionStorage.removeItem(cacheKey); } catch {} }
     return null;
   }
@@ -92,7 +96,7 @@
     catch { /* Access checks still work when storage is unavailable. */ }
   }
   const accessStyle = document.createElement('style');
-  accessStyle.textContent = '.dtf-access-pending body>*:not(#dtf-access-verifying){visibility:hidden!important}#dtf-access-verifying{position:fixed;inset:0;z-index:2147483646;display:grid;place-items:center;background:#0d1117;color:#f3efe7;font:16px/1.5 system-ui,sans-serif}.dtf-access-verifying-card{display:flex;align-items:center;gap:14px;padding:20px 24px;border:1px solid #303943;border-radius:14px;background:#161b22;box-shadow:0 18px 50px #0008}.dtf-access-verifying-card .dtf-button-spinner{width:22px;height:22px;flex-basis:22px;border-width:3px;color:#e6c989}';
+  accessStyle.textContent = '#dtf-access-verifying{position:fixed;top:8px;right:8px;z-index:2147483646;display:flex;align-items:center;pointer-events:none;color:#f3efe7;font:12px/1.4 system-ui,sans-serif}.dtf-access-verifying-card{display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid #303943;border-radius:10px;background:#161b22eF;box-shadow:0 3px 10px #0005}.dtf-access-verifying-card .dtf-button-spinner{width:16px;height:16px;flex-basis:16px;border-width:2px;color:#e6c989}';
   (document.head || document.documentElement).append(accessStyle);
   function showVerifying() {
     document.documentElement.classList.add('dtf-access-pending');

@@ -1,0 +1,2105 @@
+window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'G-M7B25JY4QZ');
+
+
+        document.addEventListener('DOMContentLoaded', () => {
+
+        const managerSessionToken = window.dtmManagerSessionToken?.() || localStorage.getItem("dtm_manager_session") || sessionStorage.getItem("dtm_manager_session");
+        const startMeetingButton = document.getElementById("start-meeting-button");
+        const meetingScheduleNotice = document.getElementById("meetingScheduleNotice");
+        let checkingMeetingStatus = false;
+        let scheduledMeetingAt = null;
+        function setMeetingButtonState(ongoing) {
+            if (!startMeetingButton) return;
+            const label = ongoing ? "Join Meeting" : "Start Meeting";
+            const accessibleLabel = ongoing ? "Join the live meeting" : "Start the live meeting";
+            startMeetingButton.textContent = label;
+            startMeetingButton.setAttribute("aria-label", accessibleLabel);
+            startMeetingButton.title = accessibleLabel;
+        }
+        function meetingTimeLabel(value) {
+            const date = new Date(value);
+            if (!Number.isFinite(date.getTime())) return "";
+            try { return `${new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Kigali", dateStyle: "medium", timeStyle: "short" }).format(date)} (Kigali time)`; }
+            catch { return date.toLocaleString(); }
+        }
+        function updateMeetingScheduleCountdown() {
+            if (!scheduledMeetingAt || meetingScheduleNotice.hidden) return;
+            const seconds = Math.max(0, Math.floor((scheduledMeetingAt - Date.now()) / 1000));
+            const hours = Math.floor(seconds / 3600);
+            const minutes = Math.floor((seconds % 3600) / 60);
+            const remainder = seconds % 60;
+            const countdown = [hours ? `${hours}h` : "", minutes || hours ? `${minutes}m` : "", `${remainder}s`].filter(Boolean).join(" ");
+            meetingScheduleNotice.textContent = `Upcoming meeting: ${meetingTimeLabel(scheduledMeetingAt)} · starts in ${countdown}.`;
+        }
+        function renderMeetingSchedule(schedule) {
+            scheduledMeetingAt = Date.parse(schedule?.effective_at);
+            if (!Number.isFinite(scheduledMeetingAt)) {
+                scheduledMeetingAt = null;
+                meetingScheduleNotice.hidden = true;
+                return;
+            }
+            meetingScheduleNotice.hidden = false;
+            updateMeetingScheduleCountdown();
+        }
+        async function refreshMeetingButtonStatus() {
+            if (!startMeetingButton || checkingMeetingStatus) return;
+            checkingMeetingStatus = true;
+            try {
+                const response = await fetch("/.netlify/functions/livekit-status", {
+                    headers: { Accept: "application/json" },
+                    cache: "no-store"
+                });
+                if (!response.ok) return;
+                const status = await response.json();
+                const participantCount = Number(status.participantCount) || 0;
+                const active = status.active === true || status.ongoing === true || participantCount > 0;
+                setMeetingButtonState(active);
+                renderMeetingSchedule(active ? null : status.scheduled);
+            } catch {
+                // Keep the default or last known label; the meeting button remains available.
+            } finally {
+                checkingMeetingStatus = false;
+            }
+        }
+        refreshMeetingButtonStatus();
+        window.setInterval(() => {
+            if (!document.hidden) refreshMeetingButtonStatus();
+        }, 30000);
+        window.setInterval(updateMeetingScheduleCountdown, 1000);
+        document.addEventListener("visibilitychange", () => {
+            if (!document.hidden) refreshMeetingButtonStatus();
+        });
+        function clearManagerSession() {
+            if (window.dtmClearManagerSession) {
+                window.dtmClearManagerSession();
+                return;
+            }
+            localStorage.removeItem("dtm_manager_session");
+            sessionStorage.removeItem("dtm_manager_session");
+            localStorage.removeItem("dtm_manager_last_page");
+        }
+
+        localStorage.setItem('active','active')
+         
+        "use strict";
+
+        const SUPABASE_URL = "https://fedwjrefdabcbbklaafz.supabase.co";
+        const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_wL7XncIhcH0fqjL_Mxo4Lg_U5z_2edi";
+        const BUCKET_NAME = "photos";
+        const MAX_VIDEO_FILE_SIZE = 5 * 1024 * 1024 * 1024;
+        const MAX_FILE_SIZE = 5.5 * 1024 * 1024;
+        const PHOTO_QUEUE_DB = "dtm-photo-upload-queue";
+        const PHOTO_QUEUE_STORE = "pending";
+        let photoQueueDbPromise;
+        let photoQueueRetryTimer = 0;
+        let photoQueueRunning = false;
+        let photoBatchBusy = false;
+        let photoUploadActive = false;
+        let pendingPhotoGroupTitle = "";
+        let uploadWakeLock = null;
+
+        const supabaseClient = window.supabase?.createClient?.(
+            SUPABASE_URL,
+            SUPABASE_PUBLISHABLE_KEY
+        ) || null;
+        if (!supabaseClient) {
+            const photosStatus = document.getElementById("defaults");
+            const videosStatus = document.getElementById("videoDefaults");
+            if (photosStatus) photosStatus.textContent = "The gallery service could not load. Please try again shortly.";
+            if (videosStatus) videosStatus.textContent = "The gallery service could not load. Please try again shortly.";
+            document.querySelectorAll("#tools button:not(#start-meeting-button), #tools select").forEach(control => { control.disabled = true; });
+            document.getElementById("logout-button")?.addEventListener("click", () => {
+                localStorage.removeItem("active");
+                localStorage.removeItem("status");
+                clearManagerSession();
+            });
+            return;
+        }
+
+        const input = document.getElementById("input");
+        const uploadTitleInput = document.getElementById("uploadTitle");
+        const uploadLabel = document.getElementById("uploadLabel");
+        const videoUploadStatus = document.getElementById("videoUploadStatus");
+        const videoProgress = document.getElementById("videoProgress");
+        const videoProgressText = document.getElementById("videoProgressText");
+        const thumbnailBackfillTool = document.getElementById("thumbnailBackfillTool");
+        const thumbnailBackfillButton = document.getElementById("thumbnailBackfillButton");
+        const thumbnailBackfillStatus = document.getElementById("thumbnailBackfillStatus");
+        const container = document.getElementById("container");
+        const videoContainer = document.getElementById("videoContainer");
+        const photosTab = document.getElementById("photosTab");
+        const videosTab = document.getElementById("videosTab");
+        const sortControl = document.getElementById("sortControl");
+        const viewControl = document.getElementById("viewControl");
+        const sortSelect = document.getElementById("sort");
+        const viewSelect = document.getElementById("view");
+        const imageModal = document.getElementById("imageModal");
+        const modalViewer = document.getElementById("modalViewer");
+        const zoomedImage = document.getElementById("zoomedImage");
+        const zoomedVideo = document.getElementById("zoomedVideo");
+        const mediaCaption = document.getElementById("mediaCaption");
+        const previousMediaButton = document.getElementById("previousMedia");
+        const nextMediaButton = document.getElementById("nextMedia");
+        const downloadImageButton = document.getElementById("downloadImage");
+        const closeButton = document.getElementById("close");
+        const logoutButton = document.getElementById("logout-button");
+        const great = document.getElementById("great");
+        const title = document.getElementById("title");
+
+        let galleryItems = [];
+        let photosLoaded = false;
+        let videoItems = [];
+        let videosLoaded = false;
+        let displayedGalleryItems = [];
+        let viewerMediaType = "photos";
+        let viewerMediaIndex = 0;
+        let viewerLoadToken = 0;
+        let touchStartX = null;
+        const photoAvailabilityCache = new Map();
+        const photoChecksInProgress = new Set();
+        let currentStoragePath = "";
+        let currentFileName = "";
+
+        function showMessage(message, type = "") {
+            let box = document.getElementById("statusMessage");
+            if (!box) {
+                box = document.createElement("p");
+                box.id = "statusMessage";
+                box.style.cssText =
+                    "position:fixed;left:50%;top:15px;transform:translateX(-50%);z-index:1100;max-width:90vw;padding:10px 15px;border-radius:8px;font:13px system-ui,sans-serif;background:#222;color:#fff;text-align:center;";
+                document.body.appendChild(box);
+            }
+            box.textContent = message;
+            box.style.background =
+                type === "error" ? "#6b1d1d" :
+                type === "success" ? "#216e39" : "#222";
+            clearTimeout(showMessage.timer);
+            showMessage.timer = setTimeout(() => box.remove(), 5000);
+        }
+
+        function switchMedia(mediaType) {
+            const showVideos = mediaType === "videos";
+            photosTab.setAttribute("aria-selected", String(!showVideos));
+            videosTab.setAttribute("aria-selected", String(showVideos));
+            sortControl.hidden = showVideos;
+            viewControl.hidden = showVideos;
+            container.hidden = showVideos;
+            videoContainer.hidden = !showVideos;
+            if (showVideos) loadVideos();
+        }
+
+        photosTab.addEventListener("click", () => switchMedia("photos"));
+        videosTab.addEventListener("click", () => switchMedia("videos"));
+
+        function requireUploadTitle() {
+            const value = uploadTitleInput.value.trim();
+            uploadTitleInput.setCustomValidity(value ? "" : "Enter an upload title to name this group.");
+            uploadTitleInput.classList.toggle("invalid", !value);
+            if (!value) {
+                uploadTitleInput.reportValidity();
+                uploadTitleInput.focus();
+                return "";
+            }
+            return value;
+        }
+
+        function normalizeGroupTitle(title) {
+            return String(title || "").trim().toLocaleLowerCase();
+        }
+
+        async function resolveGroupTitle(title) {
+            const requestedTitle = String(title || "").trim();
+            if (!photosLoaded) await loadPhotos();
+            const existing = [...galleryItems, ...(videosLoaded ? videoItems : [])]
+                .find(item => normalizeGroupTitle(item.group_title) === normalizeGroupTitle(requestedTitle));
+            if (existing) return String(existing.group_title).trim();
+
+            try {
+                return await findQueuedPhotoGroupTitle(requestedTitle) || requestedTitle;
+            } catch (error) {
+                console.warn("Could not check the pending photo upload queue for a matching group:", error);
+                return requestedTitle;
+            }
+        }
+
+        uploadTitleInput.addEventListener("input", () => {
+            uploadTitleInput.setCustomValidity("");
+            uploadTitleInput.classList.remove("invalid");
+        });
+
+        uploadLabel.addEventListener("click", () => {
+            if (requireUploadTitle()) {
+                pendingPhotoGroupTitle = "";
+                input.accept = "image/*,video/*";
+                input.click();
+            }
+        });
+
+        if (logoutButton) {
+            logoutButton.addEventListener("click", () => {
+                localStorage.removeItem("active");
+                localStorage.removeItem("status");
+                clearManagerSession();
+            });
+        }
+
+        function loadUserStatus() {
+            try {
+                const savedStatus = localStorage.getItem("status");
+                if (!savedStatus) {
+                    title.textContent = "";
+                    return;
+                }
+                const status = JSON.parse(savedStatus);
+                if (Array.isArray(status)) {
+                    const savedName = status[2] ?? status[1] ?? "";
+                    title.textContent = savedName;
+                    if (status[0] === "new") {
+                        great.textContent = "Hey ☺️";
+                        title.classList.add("new");
+                    }
+                }
+            } catch (error) {
+                console.error("Could not read saved status:", error);
+                title.textContent = "";
+            }
+        }
+
+        function detectYear(fileName) {
+            const match = fileName.match(/\b(2024|2025|2026)\b/);
+            return match ? Number(match[1]) : null;
+        }
+
+        function formatFileSize(bytes) {
+            if (!Number.isFinite(bytes) || bytes <= 0) return "Unknown size";
+            const units = ["B", "KB", "MB", "GB"];
+            const index = Math.min(
+                Math.floor(Math.log(bytes) / Math.log(1024)),
+                units.length - 1
+            );
+            return `${(bytes / 1024 ** index).toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
+        }
+
+        function safeFileName(name) {
+            return name
+                .normalize("NFKD")
+                .replace(/[^\w.\-]+/g, "-")
+                .replace(/-+/g, "-")
+                .replace(/^-|-$/g, "")
+                .toLowerCase() || "image";
+        }
+
+        function getDisplayTitle(fileName) {
+            return String(fileName || "").replace(/\.[^/.]+$/, "") || "Untitled photo";
+        }
+
+        function fileNameWithTitle(fileName, title) {
+            const extension = String(fileName).match(/(\.[^./\\]+)$/)?.[1] || "";
+            const cleanTitle = String(title || "").trim();
+            if (!cleanTitle) return fileName;
+            const titleWithoutExtension = extension && cleanTitle.toLowerCase().endsWith(extension.toLowerCase())
+                ? cleanTitle.slice(0, -extension.length)
+                : cleanTitle;
+            return `${titleWithoutExtension}${extension}`;
+        }
+
+        function createStoragePath(file) {
+            return `${crypto.randomUUID()}-${safeFileName(file.name)}`;
+        }
+
+        function getPublicUrl(storagePath) {
+            const { data } = supabaseClient.storage
+                .from(BUCKET_NAME)
+                .getPublicUrl(storagePath);
+            return data.publicUrl;
+        }
+
+        function getThumbnailPath(storagePath) {
+            return `${storagePath}.thumb.webp`;
+        }
+
+        function getThumbnailUrl(storagePath) {
+            return getPublicUrl(getThumbnailPath(storagePath));
+        }
+
+        async function optimizePhoto(file) {
+            if (file.type === "image/gif" || file.type === "image/svg+xml") {
+                if (file.size > MAX_FILE_SIZE) {
+                    throw new Error(`${file.name} is too large to upload without changing its animation or vector format.`);
+                }
+                return file;
+            }
+
+            let bitmap;
+            try {
+                bitmap = await createImageBitmap(file);
+            } catch (error) {
+                if (file.size <= MAX_FILE_SIZE) return file;
+                throw new Error(`Could not decode ${file.name} for mobile photo optimization: ${error.message}`);
+            }
+
+            const maxDimension = 2048;
+            if (bitmap.width <= maxDimension && bitmap.height <= maxDimension && file.size <= 2 * 1024 * 1024) {
+                bitmap.close();
+                return file;
+            }
+
+            const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
+            const width = Math.max(1, Math.round(bitmap.width * scale));
+            const height = Math.max(1, Math.round(bitmap.height * scale));
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            const context = canvas.getContext("2d");
+            if (!context) {
+                bitmap.close();
+                throw new Error("Could not create an image optimization canvas.");
+            }
+            context.drawImage(bitmap, 0, 0, width, height);
+            bitmap.close();
+
+            const candidates = [];
+            for (const type of ["image/webp", "image/jpeg"]) {
+                const blob = await new Promise(resolve => canvas.toBlob(resolve, type, 0.85));
+                if (blob && blob.type === type) candidates.push(blob);
+            }
+            const optimized = candidates.sort((a, b) => a.size - b.size)[0];
+            if (!optimized) throw new Error(`Could not compress ${file.name} as JPEG or WebP.`);
+            if (optimized.size > MAX_FILE_SIZE) {
+                throw new Error(`${file.name} is still larger than ${formatFileSize(MAX_FILE_SIZE)} after optimization.`);
+            }
+            if (optimized.size >= file.size && scale === 1) return file;
+
+            const extension = optimized.type === "image/webp" ? ".webp" : ".jpg";
+            const baseName = file.name.replace(/\.[^.]+$/, "");
+            return new File([optimized], `${baseName}${extension}`, {
+                type: optimized.type,
+                lastModified: file.lastModified
+            });
+        }
+
+        async function createThumbnail(blob) {
+            if (!("createImageBitmap" in window)) {
+                throw new Error("This browser cannot create thumbnails. Try a recent version of Chrome, Edge, or Firefox.");
+            }
+
+            const bitmap = await createImageBitmap(blob);
+            const width = 480;
+            const height = 360;
+            const scale = Math.max(width / bitmap.width, height / bitmap.height);
+            const cropWidth = width / scale;
+            const cropHeight = height / scale;
+            const cropX = (bitmap.width - cropWidth) / 2;
+            const cropY = (bitmap.height - cropHeight) / 2;
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+
+            const context = canvas.getContext("2d");
+            if (!context) {
+                bitmap.close();
+                throw new Error("Could not create a thumbnail canvas.");
+            }
+
+            context.drawImage(bitmap, cropX, cropY, cropWidth, cropHeight, 0, 0, width, height);
+            bitmap.close();
+
+            const thumbnail = await new Promise(resolve =>
+                canvas.toBlob(resolve, "image/webp", 0.68)
+            );
+            if (!thumbnail) throw new Error("Could not encode the thumbnail as WebP.");
+            return thumbnail;
+        }
+
+        function waitForVideoEvent(video, readyEvent, timeoutMs = 15000, isReady = () => false, trigger = null) {
+            return new Promise((resolve, reject) => {
+                let timeout;
+                const cleanup = () => {
+                    clearTimeout(timeout);
+                    video.removeEventListener(readyEvent, onReady);
+                    video.removeEventListener("error", onError);
+                };
+                const onReady = () => {
+                    cleanup();
+                    resolve();
+                };
+                const onError = () => {
+                    cleanup();
+                    reject(new Error("This video format could not be previewed in this browser."));
+                };
+                timeout = setTimeout(() => {
+                    cleanup();
+                    reject(new Error("Timed out while preparing the video preview."));
+                }, timeoutMs);
+                if (isReady()) {
+                    cleanup();
+                    resolve();
+                    return;
+                }
+                video.addEventListener(readyEvent, onReady, { once: true });
+                video.addEventListener("error", onError, { once: true });
+                try { trigger?.(); }
+                catch (error) {
+                    cleanup();
+                    reject(error);
+                }
+            });
+        }
+
+        async function createVideoThumbnailFromSource(source, crossOrigin = false) {
+            const video = document.createElement("video");
+            video.preload = "auto";
+            video.muted = true;
+            video.playsInline = true;
+            if (crossOrigin) video.crossOrigin = "anonymous";
+            let duration = null;
+
+            try {
+                const metadataReady = waitForVideoEvent(
+                    video,
+                    "loadedmetadata",
+                    15000,
+                    () => video.readyState >= HTMLMediaElement.HAVE_METADATA
+                );
+                video.src = source;
+                video.load();
+                await metadataReady;
+                if (Number.isFinite(video.duration) && video.duration > 0) duration = video.duration;
+                await waitForVideoEvent(
+                    video,
+                    "loadeddata",
+                    15000,
+                    () => video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+                );
+
+                const targetTime = Number.isFinite(duration) && duration > 0
+                    ? Math.min(1, duration * 0.1)
+                    : 0;
+                if (targetTime > 0) {
+                    await waitForVideoEvent(video, "seeked", 15000, () => false, () => {
+                        video.currentTime = targetTime;
+                    });
+                    await waitForVideoEvent(
+                        video,
+                        "loadeddata",
+                        15000,
+                        () => video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+                    );
+                }
+
+                if (!video.videoWidth || !video.videoHeight) {
+                    throw new Error("The video has no previewable frame.");
+                }
+
+                const width = 480;
+                const height = 270;
+                const scale = Math.max(width / video.videoWidth, height / video.videoHeight);
+                const cropWidth = width / scale;
+                const cropHeight = height / scale;
+                const canvas = document.createElement("canvas");
+                canvas.width = width;
+                canvas.height = height;
+                const context = canvas.getContext("2d");
+                if (!context) throw new Error("Could not create a video preview canvas.");
+
+                context.drawImage(
+                    video,
+                    (video.videoWidth - cropWidth) / 2,
+                    (video.videoHeight - cropHeight) / 2,
+                    cropWidth,
+                    cropHeight,
+                    0,
+                    0,
+                    width,
+                    height
+                );
+
+                const thumbnail = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", 0.82));
+                if (!thumbnail) throw new Error("Could not encode the video preview.");
+                return { thumbnail, duration };
+            } catch (error) {
+                if (!Number.isFinite(duration) && Number.isFinite(video.duration) && video.duration > 0) {
+                    duration = video.duration;
+                }
+                error.videoDuration = duration;
+                throw error;
+            } finally {
+                video.pause();
+                video.removeAttribute("src");
+                video.load();
+            }
+        }
+
+        async function createVideoThumbnail(file) {
+            const objectUrl = URL.createObjectURL(file);
+            try {
+                const result = await createVideoThumbnailFromSource(objectUrl);
+                return result.thumbnail;
+            } finally {
+                URL.revokeObjectURL(objectUrl);
+            }
+        }
+
+        async function sha256File(file) {
+            const buffer = await file.arrayBuffer();
+            const hashBuffer = await crypto.subtle.digest("SHA-256", buffer);
+            return Array.from(new Uint8Array(hashBuffer))
+                .map(byte => byte.toString(16).padStart(2, "0"))
+                .join("");
+        }
+
+        async function findExistingByHash(fileHash) {
+            const { data, error } = await supabaseClient
+                .from("photos")
+                .select("id, file_name, group_title, storage_path, uploaded_by, created_at, file_hash")
+                .eq("file_hash", fileHash)
+                .maybeSingle();
+
+            if (error) throw new Error(`Duplicate check failed: ${error.message}`);
+            return data;
+        }
+
+        async function isStorageObjectAvailable(storagePath) {
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 10000);
+            try {
+                const response = await fetch(getPublicUrl(storagePath), {
+                    method: "HEAD",
+                    cache: "no-store",
+                    signal: controller.signal
+                });
+                return response.ok ? true : response.status >= 500 ? null : false;
+            } catch (error) {
+                console.warn("Could not verify photo storage object:", storagePath, error);
+                return null;
+            } finally {
+                clearTimeout(timeout);
+            }
+        }
+
+        async function validatePhotoCardsAfterRender() {
+            const cards = Array.from(container.querySelectorAll(".gallery-item[data-storage-path]"));
+            const targets = cards.filter(card => {
+                const path = card.dataset.storagePath;
+                if (!path || photoAvailabilityCache.has(path) || photoChecksInProgress.has(path)) return false;
+                photoChecksInProgress.add(path);
+                return true;
+            });
+            let nextIndex = 0;
+
+            const worker = async () => {
+                while (nextIndex < targets.length) {
+                    const card = targets[nextIndex++];
+                    const path = card.dataset.storagePath;
+                    const available = await isStorageObjectAvailable(path);
+                    photoChecksInProgress.delete(path);
+                    if (available === null) continue;
+                    photoAvailabilityCache.set(path, available);
+                    if (available) continue;
+
+                    galleryItems = galleryItems.filter(item => item.storage_path !== path);
+                    displayedGalleryItems = displayedGalleryItems.filter(item => item.storage_path !== path);
+                    for (const matchingCard of container.querySelectorAll(".gallery-item[data-storage-path]")) {
+                        if (matchingCard.dataset.storagePath === path) {
+                            const group = matchingCard.closest(".media-group");
+                            matchingCard.remove();
+                            if (group && !group.querySelector(".gallery-item")) group.remove();
+                        }
+                    }
+                }
+            };
+
+            await Promise.all(Array.from({ length: Math.min(8, targets.length) }, worker));
+            if (!container.querySelector(".gallery-item") && galleryItems.length === 0) {
+                renderGallery([]);
+            }
+        }
+
+        async function loadPhotos() {
+            container.innerHTML = '<p id="defaults">Loading photos...</p>';
+
+            const { data, error } = await supabaseClient
+                .from("photos")
+                .select("id, file_name, group_title, storage_path, uploaded_by, created_at, file_hash, file_size")
+                .order("created_at", { ascending: false });
+
+            if (error) {
+                console.error("Could not load photos:", error);
+                renderGallery([]);
+                showMessage(`Could not load photos: ${error.message}`, "error");
+                return;
+            }
+
+            galleryItems = (data || []).map(record => ({
+                ...record,
+                url: getPublicUrl(record.storage_path),
+                thumbnailUrl: getThumbnailUrl(record.storage_path),
+                year: detectYear(record.file_name)
+            }));
+            photosLoaded = true;
+
+            sortGallery(sortSelect.value);
+        }
+
+        const imageObserver = "IntersectionObserver" in window
+            ? new IntersectionObserver((entries, observer) => {
+                entries.forEach(entry => {
+                    if (!entry.isIntersecting) return;
+                    const img = entry.target;
+                    img.src = img.dataset.thumbnailUrl;
+                    img.removeAttribute("data-thumbnail-url");
+                    observer.unobserve(img);
+                });
+            }, { rootMargin: "200px 0px" })
+            : null;
+
+        function createImageElement(item) {
+            const displayTitle = getDisplayTitle(item.file_name);
+            const wrapper = document.createElement("div");
+            wrapper.className = "gallery-item";
+            wrapper.dataset.storagePath = item.storage_path;
+
+            const frame = document.createElement("div");
+            frame.className = "image-frame";
+
+            const img = document.createElement("img");
+            img.alt = displayTitle;
+            img.className = "gallery-image";
+            img.loading = "lazy";
+            img.decoding = "async";
+            img.title = displayTitle;
+            img.dataset.thumbnailUrl = item.thumbnailUrl || getThumbnailUrl(item.storage_path);
+            frame.setAttribute("role", "button");
+            frame.setAttribute("tabindex", "0");
+            frame.setAttribute("aria-label", `Open ${displayTitle} in full size`);
+            frame.addEventListener("click", () => openMediaViewer("photos", item));
+            frame.addEventListener("keydown", event => {
+                if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    openMediaViewer("photos", item);
+                }
+            });
+
+            img.addEventListener("error", () => {
+                if (img.dataset.fallbackAttempted !== "true") {
+                    img.dataset.fallbackAttempted = "true";
+                    img.src = item.url;
+                    return;
+                }
+                const group = wrapper.closest(".media-group");
+                galleryItems = galleryItems.filter(photo => photo.storage_path !== item.storage_path);
+                displayedGalleryItems = displayedGalleryItems.filter(photo => photo.storage_path !== item.storage_path);
+                wrapper.remove();
+                if (group && !group.querySelector(".gallery-item")) group.remove();
+                if (!container.querySelector(".gallery-item") && galleryItems.length === 0) renderGallery([]);
+            });
+
+            const info = document.createElement("div");
+            info.className = "file-info";
+
+            const name = document.createElement("div");
+            name.textContent = displayTitle;
+
+            const meta = document.createElement("div");
+            meta.className = "file-meta";
+            meta.textContent = item.file_size
+                ? formatFileSize(Number(item.file_size))
+                : "";
+
+            info.append(name, meta);
+            frame.appendChild(img);
+            if (imageObserver) imageObserver.observe(img);
+            else img.src = img.dataset.thumbnailUrl;
+            wrapper.append(frame, info);
+
+            return wrapper;
+        }
+
+        function groupItemsByUploadTitle(items) {
+            const groups = new Map();
+            items.forEach(item => {
+                const title = String(item.group_title || "").trim() || "Untitled uploads";
+                const key = title.toLowerCase();
+                if (!groups.has(key)) groups.set(key, { title, items: [] });
+                groups.get(key).items.push(item);
+            });
+            return Array.from(groups.values(), group => [group.title, group.items]);
+        }
+
+        function createMediaGroup(title, countLabel, mediaType) {
+            const group = document.createElement("details");
+            group.className = `media-group ${mediaType}-group`;
+            group.open = true;
+
+            const summary = document.createElement("summary");
+            summary.className = "media-group-summary";
+            const name = document.createElement("span");
+            name.textContent = title;
+            const count = document.createElement("span");
+            count.className = "media-group-count";
+            count.textContent = countLabel;
+            summary.append(name, count);
+            if (mediaType === "photo") {
+                const addButton = document.createElement("button");
+                addButton.type = "button";
+                addButton.className = "media-group-add";
+                addButton.textContent = "+";
+                addButton.title = "Add photos to this group";
+                addButton.setAttribute("aria-label", "Add photos to this group");
+                addButton.addEventListener("click", event => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (photoBatchBusy || photoQueueRunning) return;
+                    pendingPhotoGroupTitle = title;
+                    input.accept = "image/*";
+                    input.click();
+                });
+                summary.appendChild(addButton);
+            }
+
+            const content = document.createElement("div");
+            content.className = "media-group-items";
+            group.append(summary, content);
+            return { group, content };
+        }
+
+        function populateMediaGroup(content, items, createCard) {
+            const initialCount = Math.min(5, items.length);
+            let renderedCount = initialCount;
+            for (let index = 0; index < initialCount; index++) {
+                content.appendChild(createCard(items[index]));
+            }
+            if (items.length <= initialCount) return;
+
+            const moreButton = document.createElement("button");
+            moreButton.type = "button";
+            moreButton.className = "media-group-more";
+            moreButton.setAttribute("aria-expanded", "false");
+            const action = document.createElement("span");
+            const count = document.createElement("span");
+            count.className = "media-group-more-count";
+
+            const updateButton = () => {
+                const allRendered = renderedCount >= items.length;
+                action.textContent = allRendered ? "Show less" : "See more";
+                count.textContent = allRendered ? "" : `+${items.length - renderedCount} more`;
+                moreButton.setAttribute("aria-expanded", String(allRendered));
+            };
+
+            moreButton.addEventListener("click", () => {
+                if (renderedCount >= items.length) {
+                    content.querySelectorAll(".media-group-extra").forEach(card => card.remove());
+                    renderedCount = initialCount;
+                } else {
+                    const nextEnd = Math.min(renderedCount + 5, items.length);
+                    for (let index = renderedCount; index < nextEnd; index++) {
+                        const card = createCard(items[index]);
+                        card.classList.add("media-group-extra");
+                        content.insertBefore(card, moreButton);
+                    }
+                    renderedCount = nextEnd;
+                    if (content.closest("#container")) window.setTimeout(validatePhotoCardsAfterRender, 0);
+                }
+                updateButton();
+            });
+            moreButton.append(action, count);
+            updateButton();
+            content.appendChild(moreButton);
+        }
+
+        function renderGallery(items) {
+            if (imageObserver) imageObserver.disconnect();
+            displayedGalleryItems = [...items];
+            container.replaceChildren();
+
+            if (items.length === 0) {
+                const empty = document.createElement("p");
+                empty.id = "defaults";
+                empty.textContent = galleryItems.length ? "Nothing to show..." : "No available photos.";
+                container.appendChild(empty);
+                return;
+            }
+
+            for (const [groupTitle, groupItems] of groupItemsByUploadTitle(items)) {
+                const mediaGroup = createMediaGroup(
+                    groupTitle,
+                    `${groupItems.length} photo${groupItems.length === 1 ? "" : "s"}`,
+                    "photo"
+                );
+                populateMediaGroup(mediaGroup.content, groupItems, createImageElement);
+                container.appendChild(mediaGroup.group);
+            }
+            applyView(viewSelect.value);
+            window.setTimeout(validatePhotoCardsAfterRender, 0);
+        }
+
+        function sortGallery(sortType) {
+            const sorted = [...galleryItems];
+
+            if (sortType === "new") {
+                sorted.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+            } else if (sortType === "older") {
+                sorted.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+            } else if (sortType === "size") {
+                sorted.sort((a, b) => Number(b.file_size || 0) - Number(a.file_size || 0));
+            }
+
+            renderGallery(sorted);
+        }
+
+        async function loadVideos() {
+            videoContainer.innerHTML = '<p class="gallery-empty">Loading videos...</p>';
+
+            const { data, error } = await supabaseClient
+                .from("videos")
+                .select("id, title, group_title, file_key, thumbnail_path, created_at")
+                .order("created_at", { ascending: false });
+
+            if (error) {
+                console.error("Could not load videos:", error);
+                renderVideos([]);
+                const empty = videoContainer.querySelector(".gallery-empty");
+                if (empty) empty.textContent = "The gallery database setup is not ready yet. Apply supabase/gallery-groups.sql, then reload this page.";
+                return false;
+            }
+
+            const records = data || [];
+            videoItems = records;
+            videosLoaded = true;
+            renderVideos(videoItems);
+            return true;
+        }
+
+        const playableVideoUrls = new Map();
+        const pendingVideoUrlRequests = new Map();
+        const videoDurations = new Map();
+        const automaticThumbnailJobs = new Set();
+        const pendingThumbnailJobs = new Map();
+        const thumbnailQueue = [];
+        let thumbnailQueueRunning = false;
+
+        async function getPlayableVideoUrl(fileKey) {
+            const cached = playableVideoUrls.get(fileKey);
+            if (cached && cached.expiresAt > Date.now()) return cached.url;
+            if (pendingVideoUrlRequests.has(fileKey)) return pendingVideoUrlRequests.get(fileKey);
+
+            const request = (async () => {
+                const response = await fetch(`${SUPABASE_URL}/functions/v1/get-upload-url`, {
+                    method: "POST",
+                    headers: {
+                        apikey: SUPABASE_PUBLISHABLE_KEY,
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({ action: "watch", fileKey })
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(result.error || `Could not prepare playback (${response.status}).`);
+                if (typeof result.watchUrl !== "string" || !result.watchUrl) {
+                    throw new Error("The video playback URL was empty.");
+                }
+                playableVideoUrls.set(fileKey, {
+                    url: result.watchUrl,
+                    expiresAt: Date.now() + (3.5 * 60 * 60 * 1000)
+                });
+                return result.watchUrl;
+            })();
+
+            pendingVideoUrlRequests.set(fileKey, request);
+            try {
+                return await request;
+            } finally {
+                if (pendingVideoUrlRequests.get(fileKey) === request) {
+                    pendingVideoUrlRequests.delete(fileKey);
+                }
+            }
+        }
+
+        function formatVideoDuration(duration) {
+            if (!Number.isFinite(duration) || duration < 0) return "--:--";
+            const totalSeconds = Math.floor(duration);
+            const seconds = String(totalSeconds % 60).padStart(2, "0");
+            const minutes = Math.floor(totalSeconds / 60);
+            if (minutes >= 60) {
+                return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}:${seconds}`;
+            }
+            return `${String(minutes).padStart(2, "0")}:${seconds}`;
+        }
+
+        function updateVideoPreviewDisplay(videoId, thumbnailPath = null, duration = null, state = "fallback") {
+            const id = String(videoId);
+            if (Number.isFinite(duration) && duration > 0) videoDurations.set(id, duration);
+            const knownDuration = Number.isFinite(duration) ? duration : videoDurations.get(id);
+
+            for (const item of videoItems) {
+                if (String(item.id) === id && thumbnailPath) item.thumbnail_path = thumbnailPath;
+            }
+            videoContainer.querySelectorAll(".video-item").forEach(wrapper => {
+                if (wrapper.dataset.videoId !== id) return;
+                const player = wrapper.querySelector("video");
+                const badge = wrapper.querySelector(".video-preview-badge");
+                const badgeText = badge?.querySelector("span");
+                if (!badge || !badgeText) return;
+
+                if (thumbnailPath) {
+                    player.poster = getPublicUrl(thumbnailPath);
+                    badge.hidden = true;
+                    return;
+                }
+
+                player.removeAttribute("poster");
+                badge.dataset.state = state;
+                badgeText.textContent = state === "pending" ? "Preparing preview…" : formatVideoDuration(knownDuration);
+                badge.hidden = false;
+            });
+        }
+
+        async function saveVideoThumbnail(item, thumbnail) {
+            const thumbnailPath = `video-thumbnails/${crypto.randomUUID()}.webp`;
+            const { error: uploadError } = await supabaseClient.storage
+                .from(BUCKET_NAME)
+                .upload(thumbnailPath, thumbnail, {
+                    cacheControl: "31536000",
+                    contentType: "image/webp",
+                    upsert: false
+                });
+            if (uploadError) throw new Error(`Thumbnail upload failed: ${uploadError.message}`);
+
+            let update;
+            try {
+                update = await supabaseClient
+                    .from("videos")
+                    .update({ thumbnail_path: thumbnailPath })
+                    .eq("id", item.id)
+                    .is("thumbnail_path", null)
+                    .select("id, thumbnail_path")
+                    .maybeSingle();
+            } catch (error) {
+                await supabaseClient.storage.from(BUCKET_NAME).remove([thumbnailPath]).catch(() => {});
+                throw error;
+            }
+
+            if (update.error) {
+                await supabaseClient.storage.from(BUCKET_NAME).remove([thumbnailPath]).catch(() => {});
+                throw new Error(`Could not save the video thumbnail record: ${update.error.message}`);
+            }
+            if (!update.data?.thumbnail_path) {
+                await supabaseClient.storage.from(BUCKET_NAME).remove([thumbnailPath]).catch(() => {});
+                const { data: current, error: readError } = await supabaseClient
+                    .from("videos")
+                    .select("thumbnail_path")
+                    .eq("id", item.id)
+                    .maybeSingle();
+                if (readError || !current?.thumbnail_path) {
+                    throw new Error("The video thumbnail was generated but its record could not be updated.");
+                }
+                updateVideoPreviewDisplay(item.id, current.thumbnail_path);
+                return current.thumbnail_path;
+            }
+
+            updateVideoPreviewDisplay(item.id, update.data.thumbnail_path);
+            return update.data.thumbnail_path;
+        }
+
+        async function generateVideoThumbnail(item, maxAttempts = 2) {
+            const id = String(item.id);
+            let duration = videoDurations.get(id) ?? null;
+            for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+                try {
+                    const playbackUrl = await getPlayableVideoUrl(item.file_key);
+                    const result = await createVideoThumbnailFromSource(playbackUrl, true);
+                    if (Number.isFinite(result.duration) && result.duration > 0) {
+                        duration = result.duration;
+                        videoDurations.set(id, duration);
+                    }
+                    await saveVideoThumbnail(item, result.thumbnail);
+                    return { ok: true, duration };
+                } catch (error) {
+                    if (Number.isFinite(error.videoDuration) && error.videoDuration > 0) {
+                        duration = error.videoDuration;
+                        videoDurations.set(id, duration);
+                    }
+                    console.warn(`Video thumbnail attempt ${attempt}/${maxAttempts} failed for ${item.title || item.id}:`, error);
+                }
+            }
+            return { ok: false, duration };
+        }
+
+        function processThumbnailQueue() {
+            if (thumbnailQueueRunning) return;
+            thumbnailQueueRunning = true;
+            void (async () => {
+                while (thumbnailQueue.length) {
+                    const job = thumbnailQueue.shift();
+                    const id = String(job.item.id);
+                    updateVideoPreviewDisplay(id, null, videoDurations.get(id), "pending");
+                    const result = await generateVideoThumbnail(job.item, job.maxAttempts);
+                    if (!result.ok) updateVideoPreviewDisplay(id, null, result.duration, "fallback");
+                    job.resolve(result);
+                    if (pendingThumbnailJobs.get(id) === job.promise) pendingThumbnailJobs.delete(id);
+                }
+                thumbnailQueueRunning = false;
+            })().catch(error => {
+                console.error("Video thumbnail queue failed:", error);
+                thumbnailQueueRunning = false;
+            });
+        }
+
+        function queueVideoThumbnail(item, maxAttempts = 2) {
+            if (item.thumbnail_path) return Promise.resolve({ ok: true, duration: videoDurations.get(String(item.id)) ?? null });
+            const id = String(item.id);
+            const pending = pendingThumbnailJobs.get(id);
+            if (pending) return pending;
+
+            let resolve;
+            const promise = new Promise(done => { resolve = done; });
+            pendingThumbnailJobs.set(id, promise);
+            thumbnailQueue.push({ item, maxAttempts, promise, resolve });
+            updateVideoPreviewDisplay(id, null, videoDurations.get(id), "pending");
+            processThumbnailQueue();
+            return promise;
+        }
+
+        function scheduleAutomaticThumbnails(items) {
+            for (const item of items) {
+                const id = String(item.id);
+                if (item.thumbnail_path || automaticThumbnailJobs.has(id)) continue;
+                automaticThumbnailJobs.add(id);
+                void queueVideoThumbnail(item, 2);
+            }
+        }
+
+        async function verifyManagerSessionForBackfill() {
+            const sessionToken = managerSessionToken;
+            if (!sessionToken || !thumbnailBackfillTool || !thumbnailBackfillButton) return;
+            try {
+                const response = await fetch("/.netlify/functions/site-admin", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ action: "manager-state", sessionToken })
+                });
+                if (response.ok) thumbnailBackfillTool.hidden = false;
+            } catch (error) {
+                console.warn("Could not verify manager session for thumbnail backfill:", error);
+            }
+        }
+
+        if (thumbnailBackfillButton) {
+            thumbnailBackfillButton.addEventListener("click", async () => {
+                const sessionToken = managerSessionToken;
+                if (!sessionToken) {
+                    thumbnailBackfillTool.hidden = true;
+                    return;
+                }
+
+                thumbnailBackfillButton.disabled = true;
+                let completed = 0;
+                let generated = 0;
+                let failed = 0;
+                try {
+                    const sessionCheck = await fetch("/.netlify/functions/site-admin", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ action: "manager-state", sessionToken })
+                    });
+                    if (!sessionCheck.ok) {
+                        thumbnailBackfillTool.hidden = true;
+                        throw new Error("The manager session is no longer active. Sign in again to use this temporary tool.");
+                    }
+
+                    if (!videosLoaded) {
+                        thumbnailBackfillStatus.textContent = "Loading video list…";
+                        const loaded = await loadVideos();
+                        if (!loaded) throw new Error("Could not load the video list for thumbnail backfill.");
+                    }
+
+                    const missing = videoItems.filter(item => !item.thumbnail_path);
+                    if (!missing.length) {
+                        thumbnailBackfillStatus.textContent = "No videos are missing thumbnails.";
+                        return;
+                    }
+
+                    for (const item of missing) {
+                        thumbnailBackfillStatus.textContent = `Generating ${completed + 1}/${missing.length}: ${item.title || "Untitled video"}`;
+                        const currentJob = pendingThumbnailJobs.get(String(item.id));
+                        if (currentJob) await currentJob;
+                        const result = item.thumbnail_path
+                            ? { ok: true }
+                            : await queueVideoThumbnail(item, 2);
+                        if (result.ok && item.thumbnail_path) generated++;
+                        else if (!item.thumbnail_path) failed++;
+                        completed++;
+                    }
+                    thumbnailBackfillStatus.textContent = `${generated} generated; ${failed} could not be generated.`;
+                } catch (error) {
+                    thumbnailBackfillStatus.textContent = error.message || "Thumbnail backfill failed.";
+                } finally {
+                    thumbnailBackfillButton.disabled = false;
+                }
+            });
+        }
+
+        void verifyManagerSessionForBackfill();
+
+        function hideVideoCard(item, wrapper) {
+            const group = wrapper.closest(".media-group");
+            wrapper.remove();
+            videoItems = videoItems.filter(video => video.id !== item.id);
+            if (group && !group.querySelector(".video-item")) group.remove();
+        }
+
+        function renderVideos(items) {
+            videoContainer.replaceChildren();
+
+            if (!items.length) {
+                const empty = document.createElement("p");
+                empty.className = "gallery-empty";
+                empty.textContent = "No videos yet. Upload a video to add it here.";
+                videoContainer.appendChild(empty);
+                return;
+            }
+
+            for (const [groupTitle, groupItems] of groupItemsByUploadTitle(items)) {
+                const mediaGroup = createMediaGroup(
+                    groupTitle,
+                    `${groupItems.length} video${groupItems.length === 1 ? "" : "s"}`,
+                    "video"
+                );
+
+                populateMediaGroup(mediaGroup.content, groupItems, item => {
+                    const wrapper = document.createElement("div");
+                    wrapper.className = "gallery-item video-item";
+                    wrapper.dataset.videoId = item.id;
+
+                    const frame = document.createElement("div");
+                    frame.className = "video-frame";
+
+                    const player = document.createElement("video");
+                    player.controls = false;
+                    player.playsInline = true;
+                    player.title = item.title || "Drama Team video";
+                    player.preload = "none";
+                    if (item.thumbnail_path) player.poster = getPublicUrl(item.thumbnail_path);
+
+                    const previewBadge = document.createElement("div");
+                    previewBadge.className = "video-preview-badge";
+                    previewBadge.dataset.state = item.thumbnail_path ? "ready" : "pending";
+                    previewBadge.hidden = Boolean(item.thumbnail_path);
+                    const previewBadgeText = document.createElement("span");
+                    previewBadgeText.textContent = item.thumbnail_path
+                        ? ""
+                        : videoDurations.has(String(item.id))
+                            ? formatVideoDuration(videoDurations.get(String(item.id)))
+                            : "Preparing preview…";
+                    previewBadge.append(previewBadgeText);
+
+                    player.addEventListener("error", () => {
+                        hideVideoCard(item, wrapper);
+                        if (!videoItems.length) {
+                            const empty = document.createElement("p");
+                            empty.className = "gallery-empty";
+                            empty.textContent = "No available videos. Missing or unsupported files have been hidden.";
+                            videoContainer.replaceChildren(empty);
+                        }
+                    }, { once: true });
+
+                    const info = document.createElement("div");
+                    info.className = "file-info";
+                    const name = document.createElement("div");
+                    name.textContent = item.title || "Untitled video";
+                    const meta = document.createElement("div");
+                    meta.className = "file-meta";
+                    meta.textContent = new Date(item.created_at).toLocaleDateString();
+
+                    const loadButton = document.createElement("button");
+                    loadButton.type = "button";
+                    loadButton.className = "video-load-button";
+                    loadButton.textContent = "▶";
+                    loadButton.setAttribute("aria-label", `Play ${item.title || "video"}`);
+                    loadButton.title = `Play ${item.title || "video"}`;
+                    loadButton.addEventListener("click", async () => {
+                        loadButton.disabled = true;
+                        loadButton.textContent = "…";
+                        loadButton.setAttribute("aria-label", `Loading ${item.title || "video"}`);
+                        try {
+                            const url = await getPlayableVideoUrl(item.file_key);
+                            if (!wrapper.isConnected) return;
+                            player.src = url;
+                            player.controls = true;
+                            player.load();
+                            loadButton.remove();
+                            player.play().catch(() => {});
+                        } catch (error) {
+                            console.error("Could not load video:", error);
+                            loadButton.disabled = false;
+                            loadButton.textContent = "▶";
+                            loadButton.setAttribute("aria-label", `Retry ${item.title || "video"}`);
+                            loadButton.title = `Retry ${item.title || "video"}`;
+                            showMessage("Could not load this video. Please try again.", "error");
+                        }
+                    });
+
+                    let lastTouchTapAt = 0;
+                    let touchStart = null;
+                    const openViewer = () => {
+                        if (imageModal.classList.contains("hidden")) openMediaViewer("videos", item);
+                    };
+                    frame.addEventListener("dblclick", event => {
+                        if (event.target.closest("button")) return;
+                        event.preventDefault();
+                        openViewer();
+                    });
+                    frame.addEventListener("pointerdown", event => {
+                        if (event.pointerType !== "touch" || event.target.closest("button")) return;
+                        touchStart = { x: event.clientX, y: event.clientY, at: performance.now() };
+                    });
+                    frame.addEventListener("pointerup", event => {
+                        if (event.pointerType !== "touch" || !touchStart) return;
+                        const start = touchStart;
+                        touchStart = null;
+                        const moved = Math.hypot(event.clientX - start.x, event.clientY - start.y) > 18;
+                        if (moved || performance.now() - start.at > 500 || event.target.closest("button")) return;
+                        const now = performance.now();
+                        if (now - lastTouchTapAt <= 400) {
+                            lastTouchTapAt = 0;
+                            event.preventDefault();
+                            openViewer();
+                        } else {
+                            lastTouchTapAt = now;
+                        }
+                    });
+
+                    frame.append(player, previewBadge, loadButton);
+                    info.append(name, meta);
+                    wrapper.append(frame, info);
+                    return wrapper;
+                });
+                videoContainer.appendChild(mediaGroup.group);
+            }
+            scheduleAutomaticThumbnails(items);
+        }
+
+        function requestVideoUploadUrl(file, title, groupTitle) {
+            return fetch(`${SUPABASE_URL}/functions/v1/get-upload-url`, {
+                method: "POST",
+                headers: {
+                    apikey: SUPABASE_PUBLISHABLE_KEY,
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    action: "upload",
+                    fileName: file.name,
+                    fileType: file.type,
+                    fileSize: file.size,
+                    title,
+                    groupTitle
+                })
+            }).then(async response => {
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    throw new Error(result.error || `Could not prepare the upload (${response.status}).`);
+                }
+                return result;
+            });
+        }
+
+        function putVideoFile(url, file, onProgress) {
+            return new Promise((resolve, reject) => {
+                const request = new XMLHttpRequest();
+                request.open("PUT", url);
+                request.setRequestHeader("Content-Type", file.type);
+                request.upload.addEventListener("progress", event => {
+                    if (event.lengthComputable) onProgress(event.loaded, event.total);
+                });
+                request.addEventListener("load", () => {
+                    if (request.status >= 200 && request.status < 300) resolve();
+                    else reject(new Error(`B2 upload failed (${request.status}). Check the bucket CORS rule and try again.`));
+                });
+                request.addEventListener("error", () => reject(new Error("Video upload failed. Check your connection and the B2 bucket CORS settings.")));
+                request.addEventListener("abort", () => reject(new Error("Video upload was cancelled.")));
+                request.send(file);
+            });
+        }
+
+        async function createVideoFingerprint(file, onProgress) {
+            const chunkSize = 16 * 1024 * 1024;
+            const chunkCount = Math.ceil(file.size / chunkSize);
+            const chunkDigests = [];
+
+            for (let offset = 0; offset < file.size; offset += chunkSize) {
+                const chunk = await file.slice(offset, Math.min(offset + chunkSize, file.size)).arrayBuffer();
+                chunkDigests.push(new Uint8Array(await crypto.subtle.digest("SHA-256", chunk)));
+                onProgress(chunkDigests.length, chunkCount);
+            }
+
+            const prefix = new TextEncoder().encode(`DTM_VIDEO_FINGERPRINT_V1:${file.size}:`);
+            const fingerprintBytes = new Uint8Array(prefix.length + chunkDigests.length * 32);
+            fingerprintBytes.set(prefix);
+            chunkDigests.forEach((digest, index) => fingerprintBytes.set(digest, prefix.length + index * 32));
+
+            const fingerprint = await crypto.subtle.digest("SHA-256", fingerprintBytes);
+            return Array.from(new Uint8Array(fingerprint))
+                .map(byte => byte.toString(16).padStart(2, "0"))
+                .join("");
+        }
+
+        async function findExistingVideoByHash(fileHash) {
+            const { data, error } = await supabaseClient
+                .from("videos")
+                .select("id, title")
+                .eq("file_hash", fileHash)
+                .maybeSingle();
+
+            if (error) throw new Error(`Video duplicate check failed: ${error.message}`);
+            return data;
+        }
+
+        async function uploadVideo(file, title, groupTitle, index, total) {
+            if (!file.type.startsWith("video/")) {
+                throw new Error(`${file.name} is not a recognized video file.`);
+            }
+            if (file.size > MAX_VIDEO_FILE_SIZE) {
+                throw new Error(`${file.name} is larger than 5 GB.`);
+            }
+
+            videoProgress.value = 0;
+            videoUploadStatus.hidden = false;
+            videoProgressText.textContent = `Checking for duplicate ${index}/${total}: ${file.name}`;
+
+            const fileHash = await createVideoFingerprint(file, (completed, chunks) => {
+                videoProgress.value = Math.round((completed / chunks) * 100);
+                videoProgressText.textContent = `Checking ${index}/${total}: ${file.name} (${videoProgress.value}%)`;
+            });
+            if (await findExistingVideoByHash(fileHash)) {
+                return { duplicate: true };
+            }
+
+            videoProgress.value = 0;
+            videoProgressText.textContent = `Creating preview ${index}/${total}: ${file.name}`;
+            let thumbnailPath = null;
+            try {
+                const thumbnail = await createVideoThumbnail(file);
+                const candidatePath = `video-thumbnails/${crypto.randomUUID()}.webp`;
+                const { error: thumbnailError } = await supabaseClient.storage
+                    .from(BUCKET_NAME)
+                    .upload(candidatePath, thumbnail, {
+                        cacheControl: "31536000",
+                        contentType: "image/webp",
+                        upsert: false
+                    });
+                if (thumbnailError) throw thumbnailError;
+                thumbnailPath = candidatePath;
+            } catch (error) {
+                console.warn(`Could not save a preview for ${file.name}:`, error);
+            }
+
+            try {
+                const upload = await requestVideoUploadUrl(file, title, groupTitle);
+                await putVideoFile(upload.uploadUrl, file, (loaded, size) => {
+                    videoProgress.value = Math.round((loaded / size) * 100);
+                    videoProgressText.textContent = `Uploading ${index}/${total}: ${file.name} (${videoProgress.value}%)`;
+                });
+
+                const { error } = await supabaseClient.from("videos").insert({
+                    title: upload.title,
+                    group_title: groupTitle,
+                    file_key: upload.fileKey,
+                    file_hash: fileHash,
+                    thumbnail_path: thumbnailPath
+                });
+                if (error) throw new Error(`Video uploaded, but could not save its gallery record: ${error.message}`);
+            } catch (error) {
+                if (thumbnailPath) {
+                    await supabaseClient.storage.from(BUCKET_NAME).remove([thumbnailPath]).catch(() => {});
+                }
+                throw error;
+            }
+
+            return { duplicate: false, hasPreview: Boolean(thumbnailPath) };
+        }
+
+        function applyView(viewType) {
+            container.classList.remove("large-view", "title-view");
+            if (viewType === "large") container.classList.add("large-view");
+            if (viewType === "title") container.classList.add("title-view");
+        }
+
+        viewSelect.addEventListener("change", event => applyView(event.target.value));
+        sortSelect.addEventListener("change", event => sortGallery(event.target.value));
+
+        function openPhotoQueueDb() {
+            if (!window.indexedDB) return Promise.reject(new Error("This browser does not support resumable photo uploads."));
+            if (!photoQueueDbPromise) {
+                photoQueueDbPromise = new Promise((resolve, reject) => {
+                    const request = indexedDB.open(PHOTO_QUEUE_DB, 1);
+                    request.onupgradeneeded = () => {
+                        if (!request.result.objectStoreNames.contains(PHOTO_QUEUE_STORE)) {
+                            request.result.createObjectStore(PHOTO_QUEUE_STORE, { keyPath: "id" });
+                        }
+                    };
+                    request.onsuccess = () => resolve(request.result);
+                    request.onerror = () => reject(request.error || new Error("Could not open the photo upload queue."));
+                });
+            }
+            return photoQueueDbPromise;
+        }
+
+        async function photoQueueTransaction(mode, operation) {
+            const db = await openPhotoQueueDb();
+            return new Promise((resolve, reject) => {
+                const transaction = db.transaction(PHOTO_QUEUE_STORE, mode);
+                let result;
+                transaction.oncomplete = () => resolve(result);
+                transaction.onerror = () => reject(transaction.error || new Error("The photo upload queue could not be updated."));
+                transaction.onabort = () => reject(transaction.error || new Error("The photo upload queue update was cancelled."));
+                try {
+                    result = operation(transaction.objectStore(PHOTO_QUEUE_STORE));
+                } catch (error) {
+                    transaction.abort();
+                    reject(error);
+                }
+            });
+        }
+
+        async function getPhotoQueueBatch(limit = 2) {
+            let items = [];
+            await photoQueueTransaction("readonly", store => {
+                const request = store.openCursor();
+                request.onsuccess = () => {
+                    const cursor = request.result;
+                    if (!cursor || items.length >= limit) return;
+                    items.push(cursor.value);
+                    if (items.length < limit) cursor.continue();
+                };
+            });
+            return items.sort((a, b) => a.createdAt - b.createdAt);
+        }
+
+        async function getPhotoQueueCount() {
+            let count = 0;
+            await photoQueueTransaction("readonly", store => {
+                const request = store.count();
+                request.onsuccess = () => { count = request.result || 0; };
+            });
+            return count;
+        }
+
+        async function findQueuedPhotoGroupTitle(title) {
+            let match = "";
+            const target = normalizeGroupTitle(title);
+            await photoQueueTransaction("readonly", store => {
+                const request = store.openCursor();
+                request.onsuccess = () => {
+                    const cursor = request.result;
+                    if (!cursor) return;
+                    if (normalizeGroupTitle(cursor.value.groupTitle) === target) {
+                        match = cursor.value.groupTitle || "";
+                        return;
+                    }
+                    cursor.continue();
+                };
+            });
+            return match;
+        }
+
+        function registerPhotoUploadSync() {
+            if (!("serviceWorker" in navigator)) return;
+            void navigator.serviceWorker.ready.then(registration => {
+                if (registration.sync?.register) return registration.sync.register("dtm-photo-upload");
+            }).catch(error => console.warn("Could not register background photo upload sync:", error));
+        }
+
+        function schedulePhotoQueueRetry(delay = 30000) {
+            if (photoQueueRetryTimer) clearTimeout(photoQueueRetryTimer);
+            if (!navigator.onLine) return;
+            photoQueueRetryTimer = window.setTimeout(() => {
+                photoQueueRetryTimer = 0;
+                void processPhotoQueue(true).catch(error => {
+                    console.error("Could not retry pending photo uploads:", error);
+                    showMessage(`Could not retry pending photo uploads: ${error.message}`, "error");
+                });
+            }, delay);
+        }
+
+        async function savePhotoQueueItem(item) {
+            await photoQueueTransaction("readwrite", store => store.put(item));
+            registerPhotoUploadSync();
+        }
+
+        async function deletePhotoQueueItem(id) {
+            await photoQueueTransaction("readwrite", store => store.delete(id));
+        }
+
+        async function claimPhotoQueueItem(id) {
+            let claimed = null;
+            const leaseToken = crypto.randomUUID();
+            await photoQueueTransaction("readwrite", store => {
+                const request = store.get(id);
+                request.onsuccess = () => {
+                    const item = request.result;
+                    if (!item || item.leaseUntil > Date.now()) return;
+                    item.leaseUntil = Date.now() + 5 * 60 * 1000;
+                    item.leaseToken = leaseToken;
+                    store.put(item);
+                    claimed = { ...item, leaseToken };
+                };
+            });
+            return claimed;
+        }
+
+        async function releasePhotoQueueItem(id, leaseToken) {
+            await photoQueueTransaction("readwrite", store => {
+                const request = store.get(id);
+                request.onsuccess = () => {
+                    const item = request.result;
+                    if (!item || item.leaseToken !== leaseToken) return;
+                    item.leaseUntil = 0;
+                    delete item.leaseToken;
+                    store.put(item);
+                };
+            });
+        }
+
+        function uploadPhotoObject(path, blob, contentType, cacheControl, onProgress) {
+            const objectPath = path.split("/").map(encodeURIComponent).join("/");
+            const url = `${SUPABASE_URL}/storage/v1/object/${BUCKET_NAME}/${objectPath}`;
+            return new Promise((resolve, reject) => {
+                const request = new XMLHttpRequest();
+                request.open("POST", url);
+                request.setRequestHeader("apikey", SUPABASE_PUBLISHABLE_KEY);
+                request.setRequestHeader("Authorization", `Bearer ${SUPABASE_PUBLISHABLE_KEY}`);
+                request.setRequestHeader("Content-Type", contentType);
+                request.setRequestHeader("cache-control", cacheControl);
+                request.setRequestHeader("x-upsert", "true");
+                request.upload.addEventListener("progress", event => {
+                    if (event.lengthComputable) onProgress(event.loaded, event.total);
+                });
+                request.addEventListener("load", () => {
+                    if (request.status >= 200 && request.status < 300) {
+                        resolve();
+                        return;
+                    }
+                    let message = "";
+                    try {
+                        const result = JSON.parse(request.responseText);
+                        message = result.message || result.error || "";
+                    } catch { /* Use the HTTP status when the server response is not JSON. */ }
+                    reject(new Error(message || `Photo storage upload failed (${request.status}).`));
+                });
+                request.addEventListener("error", () => reject(new Error("Photo upload failed. Check your connection and try again.")));
+                request.addEventListener("abort", () => reject(new Error("Photo upload was cancelled.")));
+                request.send(blob);
+            });
+        }
+
+        async function preparePhotoQueueItem(file, displayTitle, groupTitle) {
+            const optimizedFile = await optimizePhoto(file);
+            if (optimizedFile.size > MAX_FILE_SIZE) {
+                throw new Error(`${optimizedFile.name} is larger than ${formatFileSize(MAX_FILE_SIZE)}.`);
+            }
+            const fileHash = await sha256File(optimizedFile);
+            const thumbnail = await createThumbnail(optimizedFile);
+            const storagePath = createStoragePath(optimizedFile);
+            const item = {
+                id: crypto.randomUUID(),
+                file: optimizedFile,
+                thumbnail,
+                fileName: optimizedFile.name,
+                displayTitle,
+                groupTitle,
+                fileHash,
+                fileSize: optimizedFile.size,
+                fileType: optimizedFile.type,
+                storagePath,
+                thumbnailPath: getThumbnailPath(storagePath),
+                createdAt: Date.now(),
+                leaseUntil: 0,
+                supabaseUrl: SUPABASE_URL,
+                publishableKey: SUPABASE_PUBLISHABLE_KEY
+            };
+            await savePhotoQueueItem(item);
+        }
+
+        async function setPhotoUploadWakeLock(active) {
+            if (!active || document.hidden || !navigator.wakeLock?.request) {
+                if (uploadWakeLock) {
+                    const lock = uploadWakeLock;
+                    uploadWakeLock = null;
+                    await lock.release().catch(error => console.warn("Could not release the photo upload wake lock:", error));
+                }
+                return;
+            }
+            if (uploadWakeLock) return;
+            try {
+                uploadWakeLock = await navigator.wakeLock.request("screen");
+                uploadWakeLock.addEventListener("release", () => { uploadWakeLock = null; });
+            } catch (error) {
+                console.warn("Could not keep the screen awake during photo uploads:", error);
+            }
+        }
+
+        async function uploadQueuedPhoto(item, onProgress) {
+            const existing = await findExistingByHash(item.fileHash);
+            if (existing) return { duplicate: true };
+
+            const totalBytes = item.file.size + item.thumbnail.size;
+            await uploadPhotoObject(item.storagePath, item.file, item.fileType, "3600", loaded => {
+                onProgress(Math.round((loaded / totalBytes) * 100));
+            });
+            await uploadPhotoObject(item.thumbnailPath, item.thumbnail, "image/webp", "31536000", loaded => {
+                onProgress(Math.round(((item.file.size + loaded) / totalBytes) * 100));
+            });
+            onProgress(100);
+
+            const { data: record, error } = await supabaseClient
+                .from("photos")
+                .insert({
+                    file_name: fileNameWithTitle(item.fileName, item.displayTitle),
+                    group_title: item.groupTitle,
+                    storage_path: item.storagePath,
+                    uploaded_by: "anonymous",
+                    file_hash: item.fileHash,
+                    file_size: item.fileSize
+                })
+                .select()
+                .single();
+
+            if (error) {
+                if (error.code === "23505") {
+                    const winner = await findExistingByHash(item.fileHash);
+                    if (winner) return { duplicate: true };
+                }
+                throw new Error(`Database save failed for ${item.fileName}: ${error.message}`);
+            }
+            return {
+                duplicate: false,
+                ...record,
+                url: getPublicUrl(item.storagePath),
+                thumbnailUrl: getThumbnailUrl(item.storagePath),
+                year: detectYear(item.fileName)
+            };
+        }
+
+        async function processPhotoQueue(announce = false) {
+            if (photoQueueRunning) return { uploaded: 0, duplicates: 0, failures: [] };
+            if (!navigator.onLine) {
+                const queuedCount = await getPhotoQueueCount();
+                if (announce && queuedCount) showMessage(`${queuedCount} photo${queuedCount === 1 ? "" : "s"} queued until you reconnect.`, "error");
+                return { uploaded: 0, duplicates: 0, failures: [] };
+            }
+            const queue = await getPhotoQueueBatch(2);
+            if (!queue.length) return { uploaded: 0, duplicates: 0, failures: [] };
+            photoQueueRunning = true;
+            photoUploadActive = true;
+            await setPhotoUploadWakeLock(true);
+            videoUploadStatus.hidden = false;
+            let uploaded = 0;
+            let duplicates = 0;
+            const failures = [];
+
+            try {
+                for (let offset = 0; offset < queue.length; offset++) {
+                    if (!navigator.onLine) break;
+                    const claimed = await claimPhotoQueueItem(queue[offset].id);
+                    if (!claimed) continue;
+                    try {
+                        const result = await uploadQueuedPhoto(claimed, percent => {
+                            videoProgress.value = percent;
+                            videoProgressText.textContent = `Uploading ${offset + 1}/${queue.length}: ${claimed.fileName} (${percent}%)`;
+                        });
+                        await deletePhotoQueueItem(claimed.id);
+                        if (result.duplicate) {
+                            duplicates++;
+                        } else {
+                            galleryItems.unshift(result);
+                            uploaded++;
+                        }
+                    } catch (error) {
+                        console.error(`Photo upload failed for ${claimed.fileName}:`, error);
+                        failures.push(`${claimed.fileName}: ${error.message}`);
+                        await releasePhotoQueueItem(claimed.id, claimed.leaseToken);
+                    }
+                }
+            } finally {
+                photoUploadActive = false;
+                photoQueueRunning = false;
+                await setPhotoUploadWakeLock(false);
+                videoUploadStatus.hidden = true;
+            }
+
+            if (uploaded) sortGallery(sortSelect.value);
+            if (failures.length) registerPhotoUploadSync();
+            try {
+                const remainingCount = await getPhotoQueueCount();
+                if (remainingCount) schedulePhotoQueueRetry();
+            } catch (error) {
+                console.error("Could not check for remaining photo uploads:", error);
+            }
+            if (announce && (uploaded || duplicates || failures.length)) {
+                const summary = [];
+                if (uploaded) summary.push(`${uploaded} photo${uploaded === 1 ? "" : "s"} uploaded`);
+                if (duplicates) summary.push(`${duplicates} duplicate${duplicates === 1 ? "" : "s"} skipped`);
+                if (failures.length) summary.push(`${failures.length} photo${failures.length === 1 ? "" : "s"} still queued`);
+                showMessage(summary.join("; ") + (failures.length ? `: ${failures.join(" | ")}` : "."), failures.length ? "error" : "success");
+            }
+            return { uploaded, duplicates, failures };
+        }
+
+        function getUploadKind(file) {
+            if (file.type.startsWith("image/")) return "image";
+            if (file.type.startsWith("video/")) return "video";
+
+            const extension = file.name.split(".").pop().toLowerCase();
+            if (["jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "heic", "heif"].includes(extension)) return "image";
+            if (["mp4", "m4v", "mov", "webm", "ogv", "ogg", "avi", "mkv", "3gp", "mpeg", "mpg"].includes(extension)) return "video";
+            return "";
+        }
+
+        function normalizeUploadFile(file, kind) {
+            if (file.type.startsWith(`${kind}/`)) return file;
+
+            const extension = file.name.split(".").pop().toLowerCase();
+            const knownTypes = {
+                jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif",
+                webp: "image/webp", avif: "image/avif", bmp: "image/bmp", heic: "image/heic", heif: "image/heif",
+                mp4: "video/mp4", m4v: "video/x-m4v", mov: "video/quicktime", webm: "video/webm",
+                ogv: "video/ogg", ogg: "video/ogg", avi: "video/x-msvideo", mkv: "video/x-matroska",
+                "3gp": "video/3gpp", mpeg: "video/mpeg", mpg: "video/mpeg"
+            };
+            const type = knownTypes[extension];
+            return type ? new File([file], file.name, { type }) : file;
+        }
+
+        input.addEventListener("change", async event => {
+            const selectedFiles = Array.from(event.target.files || []);
+            if (!selectedFiles.length) return;
+
+            const addToGroupTitle = pendingPhotoGroupTitle;
+            pendingPhotoGroupTitle = "";
+            const requestedTitle = addToGroupTitle || requireUploadTitle();
+            if (!requestedTitle) {
+                input.value = "";
+                return;
+            }
+            photoBatchBusy = true;
+            let selectedTitle;
+            try {
+                selectedTitle = await resolveGroupTitle(requestedTitle);
+            } catch (error) {
+                input.value = "";
+                photoBatchBusy = false;
+                showMessage(`Could not prepare the photo upload queue: ${error.message}`, "error");
+                return;
+            }
+
+            const mediaFiles = selectedFiles.map(file => ({ file, kind: getUploadKind(file) }));
+            const photoFiles = mediaFiles.filter(item => item.kind === "image");
+            const videoCount = mediaFiles.filter(item => item.kind === "video").length;
+            let videoIndex = 0;
+            let uploadedPhotos = 0;
+            let uploadedVideos = 0;
+            let duplicates = 0;
+            let previewsMissing = 0;
+            const failed = [];
+
+            document.body.style.cursor = "progress";
+            input.disabled = true;
+            uploadTitleInput.disabled = true;
+            uploadLabel.disabled = true;
+            uploadLabel.classList.add("disabled");
+            uploadLabel.textContent = "Uploading...";
+            uploadLabel.setAttribute("aria-busy", "true");
+            uploadLabel.setAttribute("aria-disabled", "true");
+
+            try {
+                if (photoFiles.length) {
+                    photoUploadActive = true;
+                    await setPhotoUploadWakeLock(true);
+                }
+                for (const [index, { file }] of photoFiles.entries()) {
+                    try {
+                        videoUploadStatus.hidden = false;
+                        videoProgress.value = 0;
+                        videoProgressText.textContent = `Preparing ${index + 1}/${photoFiles.length}: ${file.name}`;
+                        const displayTitle = !addToGroupTitle && selectedFiles.length === 1 ? selectedTitle : "";
+                        await preparePhotoQueueItem(normalizeUploadFile(file, "image"), displayTitle, selectedTitle);
+                    } catch (error) {
+                        console.error(`Could not prepare photo ${file.name}:`, error);
+                        failed.push(`${file.name}: ${error.message}`);
+                    }
+                }
+
+                if (photoFiles.length) {
+                    const photoResult = await processPhotoQueue();
+                    uploadedPhotos += photoResult.uploaded;
+                    duplicates += photoResult.duplicates;
+                    failed.push(...photoResult.failures);
+                }
+
+                for (const { file, kind } of mediaFiles) {
+                    if (!kind) {
+                        failed.push(`${file.name}: unsupported file type`);
+                        continue;
+                    }
+                    if (kind !== "video") continue;
+
+                    videoIndex++;
+                    videoUploadStatus.hidden = false;
+                    const uploadFileObject = normalizeUploadFile(file, kind);
+                    const videoTitle = videoCount === 1 && selectedTitle
+                        ? selectedTitle
+                        : file.name.replace(/\.[^.]+$/, "");
+                    try {
+                        const outcome = await uploadVideo(uploadFileObject, videoTitle, selectedTitle, videoIndex, videoCount);
+                        if (outcome.duplicate) {
+                            duplicates++;
+                            continue;
+                        }
+                        uploadedVideos++;
+                        if (!outcome.hasPreview) previewsMissing++;
+                    } catch (error) {
+                        console.error(error);
+                        failed.push(`${file.name}: ${error.message}`);
+                    }
+                }
+
+                if (videoCount) await loadVideos();
+            } catch (error) {
+                console.error("Could not process the upload batch:", error);
+                failed.push(`Upload batch: ${error.message}`);
+            } finally {
+                document.body.style.cursor = "";
+                input.disabled = false;
+                uploadTitleInput.disabled = false;
+                uploadLabel.disabled = false;
+                uploadLabel.classList.remove("disabled");
+                uploadLabel.removeAttribute("aria-disabled");
+                uploadLabel.removeAttribute("aria-busy");
+                uploadLabel.textContent = "Upload";
+                input.accept = "image/*,video/*";
+                input.value = "";
+                uploadTitleInput.value = "";
+                uploadTitleInput.setCustomValidity("");
+                uploadTitleInput.classList.remove("invalid");
+                videoUploadStatus.hidden = true;
+                photoBatchBusy = false;
+                photoUploadActive = false;
+                await setPhotoUploadWakeLock(false);
+            }
+
+            const summary = [];
+            if (uploadedPhotos) summary.push(`${uploadedPhotos} photo${uploadedPhotos === 1 ? "" : "s"} uploaded`);
+            if (uploadedVideos) summary.push(`${uploadedVideos} video${uploadedVideos === 1 ? "" : "s"} uploaded`);
+            if (duplicates) summary.push(`${duplicates} duplicate${duplicates === 1 ? "" : "s"} skipped`);
+            if (previewsMissing) summary.push(`${previewsMissing} video preview${previewsMissing === 1 ? "" : "s"} unavailable`);
+            if (photoFiles.length && failed.some(message => !message.startsWith("Upload batch:"))) {
+                const pendingCount = await getPhotoQueueCount().catch(error => {
+                    console.error("Could not read the pending photo upload queue:", error);
+                    return 0;
+                });
+                if (pendingCount) summary.push(`${pendingCount} photo${pendingCount === 1 ? "" : "s"} remain queued for retry`);
+            }
+
+            if (failed.length) {
+                showMessage(`${summary.join("; ") || "No files uploaded"}; ${failed.length} failed. ${failed.join(" | ")}`, "error");
+            } else {
+                showMessage(summary.length ? `${summary.join("; ")}.` : "Nothing uploaded.", "success");
+            }
+        });
+
+        function getViewerItems() {
+            return viewerMediaType === "videos" ? videoItems : displayedGalleryItems;
+        }
+
+        function showCurrentMedia() {
+            const items = getViewerItems();
+            if (!items.length) {
+                closeImage();
+                return;
+            }
+
+            viewerMediaIndex = (viewerMediaIndex + items.length) % items.length;
+            const item = items[viewerMediaIndex];
+            const isVideo = viewerMediaType === "videos";
+            const loadToken = ++viewerLoadToken;
+
+            zoomedVideo.pause();
+            zoomedVideo.removeAttribute("src");
+            zoomedVideo.load();
+            zoomedImage.hidden = isVideo;
+            zoomedVideo.hidden = !isVideo;
+            downloadImageButton.hidden = isVideo;
+            previousMediaButton.hidden = items.length < 2;
+            nextMediaButton.hidden = items.length < 2;
+            mediaCaption.textContent = isVideo
+                ? item.title || "Untitled video"
+                : getDisplayTitle(item.file_name);
+
+            if (!isVideo) {
+                currentStoragePath = item.storage_path;
+                currentFileName = item.file_name || "image";
+                zoomedImage.alt = mediaCaption.textContent;
+                zoomedImage.src = item.url;
+                return;
+            }
+
+            currentStoragePath = "";
+            currentFileName = "";
+            getPlayableVideoUrl(item.file_key).then(url => {
+                if (loadToken !== viewerLoadToken || imageModal.classList.contains("hidden")) return;
+                zoomedVideo.src = url;
+                zoomedVideo.title = mediaCaption.textContent;
+                zoomedVideo.load();
+            }).catch(error => {
+                if (loadToken === viewerLoadToken) {
+                    console.error("Could not load video preview:", error);
+                    showMessage("Could not load this video. Please try again.", "error");
+                }
+            });
+        }
+
+        function openMediaViewer(mediaType, item) {
+            viewerMediaType = mediaType;
+            if (mediaType === "videos") {
+                videoContainer.querySelectorAll("video").forEach(player => player.pause());
+            }
+            const items = getViewerItems();
+            viewerMediaIndex = items.findIndex(candidate => mediaType === "videos"
+                ? candidate.id === item.id
+                : candidate.storage_path === item.storage_path);
+            if (viewerMediaIndex < 0) return;
+            imageModal.classList.remove("hidden");
+            document.body.style.overflow = "hidden";
+            showCurrentMedia();
+        }
+
+        function moveMedia(direction) {
+            const items = getViewerItems();
+            if (items.length < 2) return;
+            viewerMediaIndex = (viewerMediaIndex + direction + items.length) % items.length;
+            showCurrentMedia();
+        }
+
+        downloadImageButton.addEventListener("click", async () => {
+            if (!currentStoragePath) return;
+            const storagePath = currentStoragePath;
+            const fileName = currentFileName;
+
+            downloadImageButton.disabled = true;
+            downloadImageButton.textContent = "Downloading...";
+
+            try {
+                const { data, error } = await supabaseClient.storage
+                    .from(BUCKET_NAME)
+                    .download(storagePath);
+
+                if (error) throw error;
+
+                const downloadUrl = URL.createObjectURL(data);
+                const link = document.createElement("a");
+                link.href = downloadUrl;
+                link.download = fileName;
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+            } catch (error) {
+                console.error("Could not download image:", error);
+                showMessage("Could not download this image. Please try again.", "error");
+            } finally {
+                downloadImageButton.disabled = false;
+                downloadImageButton.textContent = "Download";
+            }
+        });
+
+        zoomedImage.addEventListener("error", () => {
+            showMessage("Could not load the original image.", "error");
+        });
+
+        function closeImage() {
+            viewerLoadToken++;
+            zoomedVideo.pause();
+            zoomedVideo.removeAttribute("src");
+            zoomedVideo.load();
+            imageModal.classList.add("hidden");
+            zoomedImage.removeAttribute("src");
+            document.body.style.overflow = "";
+        }
+
+        closeButton.addEventListener("click", closeImage);
+        previousMediaButton.addEventListener("click", () => moveMedia(-1));
+        nextMediaButton.addEventListener("click", () => moveMedia(1));
+
+        modalViewer.addEventListener("pointerdown", event => {
+            if (event.pointerType === "touch") touchStartX = event.clientX;
+        });
+
+        modalViewer.addEventListener("pointerup", event => {
+            if (touchStartX === null) return;
+            const distance = event.clientX - touchStartX;
+            touchStartX = null;
+            if (Math.abs(distance) >= 55) moveMedia(distance < 0 ? 1 : -1);
+        });
+
+        modalViewer.addEventListener("pointercancel", () => {
+            touchStartX = null;
+        });
+
+        imageModal.addEventListener("click", event => {
+            if (event.target === imageModal) closeImage();
+        });
+
+        document.addEventListener("keydown", event => {
+            if (imageModal.classList.contains("hidden")) return;
+            if (event.key === "Escape") {
+                closeImage();
+            } else if (event.key === "ArrowLeft") {
+                event.preventDefault();
+                moveMedia(-1);
+            } else if (event.key === "ArrowRight") {
+                event.preventDefault();
+                moveMedia(1);
+            }
+        });
+
+        window.addEventListener("online", () => {
+            if (photoBatchBusy) return;
+            void processPhotoQueue(true).catch(error => {
+                console.error("Could not resume pending photo uploads:", error);
+                showMessage(`Could not resume pending photo uploads: ${error.message}`, "error");
+            });
+        });
+        document.addEventListener("visibilitychange", () => {
+            if (document.hidden) {
+                void setPhotoUploadWakeLock(false);
+                return;
+            }
+            void setPhotoUploadWakeLock(photoUploadActive);
+            if (photoBatchBusy) return;
+            void processPhotoQueue(true).catch(error => {
+                console.error("Could not resume pending photo uploads:", error);
+                showMessage(`Could not resume pending photo uploads: ${error.message}`, "error");
+            });
+        });
+        if ("serviceWorker" in navigator) {
+            navigator.serviceWorker.addEventListener("message", event => {
+                if (event.data?.type === "dtm-photo-upload-complete") void loadPhotos();
+            });
+        }
+
+        logoutButton.addEventListener("click", () => {
+            localStorage.removeItem("active");
+            localStorage.removeItem("status");
+        });
+
+        loadUserStatus();
+        void loadPhotos().then(() => processPhotoQueue(true)).catch(error => {
+            console.error("Could not restore pending photo uploads:", error);
+            showMessage(`Could not restore pending photo uploads: ${error.message}`, "error");
+        });
+       
+    
+        });

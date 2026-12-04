@@ -305,6 +305,29 @@
             box-shadow: 0 0 0 1px #d3d3d3;
         }
 
+        .media-group {
+            grid-column: 1 / -1;
+            min-width: 0;
+            padding: 12px;
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            background: var(--surface);
+        }
+
+        .media-group-summary {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-height: 36px;
+            color: var(--gold);
+            font-weight: 750;
+            cursor: pointer;
+        }
+
+        .media-group-count { color: var(--muted); font-size: .85rem; font-weight: 400; }
+        .media-group-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; padding-top: 12px; }
+        .media-group-more { min-height: 74px; border: 1px dashed var(--border); border-radius: var(--radius); background: #202a34; color: var(--text); font-weight: 700; }
+
         .photo-check {
             position: absolute;
             top: 9px;
@@ -734,9 +757,16 @@
 
         @media (max-width: 360px) {
             .gallery { grid-template-columns: 1fr; }
+            .media-group-items { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
             .stats { grid-template-columns: 1fr; }
             .selection-actions { width: 100%; }
             .selection-actions button { flex: 1; }
+        }
+
+        @media (max-width: 768px) {
+            nav { background: #0d0d0d; -webkit-backdrop-filter: none; backdrop-filter: none; }
+            .photo-card, .media-group { background: #161b22; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+            .photo-card.selected { box-shadow: none; border-color: #d3d3d3; }
         }
     </style>
 </head>
@@ -786,7 +816,7 @@
                 <label>Start date<input name="startDate" type="date" required></label><label>End date<input name="endDate" type="date" required></label>
                 <label>Target amount (FRW)<input name="targetAmount" type="number" min="1" required></label><label>Treasurer name<input name="treasurerName" required maxlength="80"></label>
                 <label>Treasurer MTN number<input name="treasurerPhone" required pattern="07[89][0-9]{7}" placeholder="0781234567"></label>
-                <label>Treasurer Photo (optional)<input name="treasurerPhoto" id="treasurerPhotoInput" type="file" accept="image/*"><small>Choose a clear photo of the person receiving the MTN MoMo funds. It will be resized for mobile.</small><img id="treasurerPhotoPreview" class="contribution-photo-preview" alt="Treasurer photo preview" hidden></label>
+            <label>Treasurer Photo (optional)<input name="treasurerPhoto" id="treasurerPhotoInput" type="file" accept="image/*"><small>Choose a clear photo of the person receiving the MTN MoMo funds. It will be resized for mobile.</small><img id="treasurerPhotoPreview" class="contribution-photo-preview" alt="Treasurer photo preview" loading="lazy" decoding="async" hidden></label>
                 <label>Treasurer Approval PIN / Password<input name="approvalPin" type="password" required minlength="6" maxlength="128" autocomplete="new-password"><small>Only the treasurer holding the MTN phone should know this PIN. Required to approve/reject payments or delete this event.</small></label>
                 <div class="contribution-actions"><button class="secondary-button" type="button" id="requestPhoneChange">Request Developer to Change Number</button><button class="primary-button" type="submit">Create / activate event</button></div>
             </form></div>
@@ -1194,7 +1224,7 @@
             const avatar = document.createElement('span'); avatar.className = 'contribution-avatar';
             const initials = String(name || '?').trim().split(/\s+/).filter(Boolean).slice(0, 2).map(part => Array.from(part)[0]).join('').toUpperCase() || '?';
             const fallback = document.createElement('span'); fallback.textContent = initials; avatar.append(fallback);
-            const image = document.createElement('img'); image.alt = `Photo of ${name || 'treasurer'}`; image.hidden = true;
+            const image = document.createElement('img'); image.alt = `Photo of ${name || 'treasurer'}`; image.loading = 'lazy'; image.decoding = 'async'; image.hidden = true;
             image.onload = () => { image.hidden = false; window.enableTreasurerPhotoLightbox(avatar, { url, name, phone }); };
             image.onerror = () => { image.hidden = true; window.disableTreasurerPhotoLightbox(avatar); };
             if (typeof url === 'string' && /^https:\/\//i.test(url)) image.src = url;
@@ -1826,6 +1856,75 @@
             return card;
         }
 
+        function groupItemsByUploadTitle(items) {
+            const groups = new Map();
+            for (const item of items) {
+                const title = String(item.group_title || "").trim() || "Untitled uploads";
+                const key = title.toLocaleLowerCase();
+                if (!groups.has(key)) groups.set(key, { title, items: [] });
+                groups.get(key).items.push(item);
+            }
+            return Array.from(groups.values(), group => [group.title, group.items]);
+        }
+
+        function renderMediaGroups(items, mediaType, createCard) {
+            const batchSize = 5;
+            for (const [title, groupItems] of groupItemsByUploadTitle(items)) {
+                const group = document.createElement("details");
+                group.className = `media-group ${mediaType}-group`;
+                group.open = true;
+
+                const summary = document.createElement("summary");
+                summary.className = "media-group-summary";
+                const name = document.createElement("span");
+                name.textContent = title;
+                const count = document.createElement("span");
+                count.className = "media-group-count";
+                count.textContent = `${groupItems.length} ${mediaType}${groupItems.length === 1 ? "" : "s"}`;
+                summary.append(name, count);
+
+                const content = document.createElement("div");
+                content.className = "media-group-items";
+                const initialCount = Math.min(batchSize, groupItems.length);
+                let renderedCount = initialCount;
+                for (let index = 0; index < initialCount; index++) {
+                    content.appendChild(createCard(groupItems[index]));
+                }
+                group.append(summary, content);
+
+                if (groupItems.length > initialCount) {
+                    const more = document.createElement("button");
+                    more.type = "button";
+                    more.className = "media-group-more";
+                    more.setAttribute("aria-expanded", "false");
+                    const updateMore = () => {
+                        const allRendered = renderedCount >= groupItems.length;
+                        more.textContent = allRendered ? "Show less" : `See more · ${groupItems.length - renderedCount} more`;
+                        more.setAttribute("aria-expanded", String(allRendered));
+                    };
+                    more.addEventListener("click", () => {
+                        if (renderedCount >= groupItems.length) {
+                            content.querySelectorAll(".media-group-extra").forEach(card => card.remove());
+                            renderedCount = initialCount;
+                        } else {
+                            const nextEnd = Math.min(renderedCount + batchSize, groupItems.length);
+                            for (let index = renderedCount; index < nextEnd; index++) {
+                                const card = createCard(groupItems[index]);
+                                card.classList.add("media-group-extra");
+                                content.insertBefore(card, more);
+                            }
+                            renderedCount = nextEnd;
+                            updateSelectionUI();
+                        }
+                        updateMore();
+                    });
+                    updateMore();
+                    content.appendChild(more);
+                }
+                gallery.appendChild(group);
+            }
+        }
+
         function render() {
             const visible = activeMediaType === "photo" ? getFilteredPhotos() : getFilteredVideos();
             gallery.replaceChildren();
@@ -1845,9 +1944,8 @@
                 return;
             }
 
-            visible.forEach(item => gallery.appendChild(
-                activeMediaType === "photo" ? createCard(item) : createVideoCard(item)
-            ));
+            renderMediaGroups(visible, activeMediaType === "photo" ? "photo" : "video",
+                activeMediaType === "photo" ? createCard : createVideoCard);
             updateSelectionUI();
             updateStats();
             renderActivityTable();
@@ -1859,7 +1957,7 @@
 
             const { data, error } = await supabaseClient
                 .from("photos")
-                .select("id, file_name, storage_path, uploaded_by, created_at, file_hash, file_size")
+                .select("id, file_name, group_title, storage_path, uploaded_by, created_at, file_hash, file_size")
                 .order("created_at", { ascending: false });
 
             if (error) {
@@ -1891,7 +1989,7 @@
             gallery.innerHTML = '<div class="empty">Loading videos...</div>';
             const { data, error } = await supabaseClient
                 .from("videos")
-                .select("id, title, file_key, thumbnail_path, created_at")
+                .select("id, title, group_title, file_key, thumbnail_path, created_at")
                 .order("created_at", { ascending: false });
 
             if (error) {

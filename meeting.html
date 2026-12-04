@@ -1754,8 +1754,8 @@
       button.dataset.enabled = String(enabled);
       button.setAttribute('aria-pressed', String(enabled));
       button.textContent = kind === 'microphone'
-        ? enabled ? '🎙️ Microphone on · mute' : '🔇 Microphone off · turn on'
-        : enabled ? '🎥 Camera on · turn off' : '📷 Camera off · turn on';
+        ? enabled ? '🎙️✅' : '🎙️❌'
+        : enabled ? '📹✅ ' : '📹❌';
       return enabled;
     }
 
@@ -1850,8 +1850,8 @@
         button.addEventListener('click', () => moderateSpotlightParticipant(action, participant, group));
         group.append(button);
       };
-      addAction('Mute Mic', 'mute_mic');
-      addAction('Camera Off', 'mute_camera');
+      addAction('🎙️❌', 'mute_mic');
+      addAction('📹❌', 'mute_camera');
       addAction('Remove', 'remove', !canSpotlightRemoveParticipant(participant));
       tile.append(group);
     }
@@ -1969,7 +1969,7 @@
         });
         tile.append(button);
       }
-      button.textContent = meetingPaused ? 'Resume Meeting' : 'Pause Meeting';
+      button.textContent = meetingPaused ? '▶️Meeting' : '⏸️ Meeting';
       button.setAttribute('aria-pressed', String(meetingPaused));
       button.disabled = pauseTogglePending;
     }

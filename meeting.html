@@ -188,6 +188,11 @@
       overflow: hidden
     }
 
+    .room.has-open-reaction-picker {
+      z-index: 12;
+      overflow: visible
+    }
+
     .meeting-pause-overlay {
       position: absolute;
       inset: 0;
@@ -242,6 +247,15 @@
       cursor: pointer
     }
 
+    .participant.is-reaction-picker-open {
+      z-index: 13;
+      overflow: visible
+    }
+
+    .participant.is-local-participant .participant-name {
+      max-width: calc(100% - 104px)
+    }
+
     .participant.is-featured {
       grid-column: span 2;
       grid-row: span 2;
@@ -281,7 +295,8 @@
       width: 100%;
       height: 100%;
       min-height: 0;
-      object-fit: cover
+      object-fit: cover;
+      border-radius: inherit
     }
 
     .participant audio {
@@ -403,18 +418,26 @@
     }
 
     .reaction-picker-wrap {
-      position: relative
+      position: absolute;
+      right: 8px;
+      bottom: 8px;
+      z-index: 14
     }
 
     .reaction-picker {
-      position: absolute;
-      left: 0;
-      bottom: calc(100% + 8px);
-      z-index: 10;
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      z-index: 100;
+      display: flex;
+      flex-wrap: wrap;
+      align-content: flex-start;
+      justify-content: flex-end;
       gap: 6px;
-      width: min(190px, calc(100vw - 36px));
+      width: min(350px, calc(100vw - 24px));
+      max-height: min(45vh, 300px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
       padding: 8px;
       border: 1px solid #46515d;
       border-radius: 12px;
@@ -427,13 +450,18 @@
     }
 
     .reaction-picker button {
-      min-width: 0;
-      padding: 7px;
+      flex: 0 1 auto;
+      min-width: 42px;
+      max-width: 100%;
+      padding: 7px 10px;
       border: 1px solid #46515d;
       background: #202a33;
       color: var(--text);
-      font-size: 1.35rem;
-      line-height: 1.15
+      border-radius: 999px;
+      font-size: .95rem;
+      line-height: 1.2;
+      overflow-wrap: anywhere;
+      white-space: normal
     }
 
     .reaction-picker button:focus-visible,
@@ -638,9 +666,7 @@
         display: none
       }
 
-      #roomControls > button, #roomControls .reaction-picker-wrap { width:100%; min-width:0 }
-
-      #roomControls > button, #roomControls .reaction-picker-wrap > button { width:100%; min-height:42px; padding:6px 8px; border-radius:6px; font-size:12px; line-height:1.2; text-align:center }
+      #roomControls > button { width:100%; min-width:0; min-height:42px; padding:6px 8px; border-radius:6px; font-size:12px; line-height:1.2; text-align:center }
 
       .meeting-pause-button {
         min-height: 36px;
@@ -821,9 +847,9 @@
     }
 
     @media(max-width:600px) {
-      .reaction-picker {
-        left: auto;
-        right: 0;
+      .reaction-picker-wrap {
+        right: 5px;
+        bottom: 5px
       }
 
       .raised-hand-controls {
@@ -894,25 +920,6 @@
         <button id="cameraButton" type="button" class="secondary" data-enabled="false" aria-pressed="false">📷 Camera
           off · turn on</button>
         <button id="handButton" type="button" class="secondary" aria-pressed="false">✋ Raise Hand</button>
-        <div class="reaction-picker-wrap">
-          <button id="reactionPickerButton" type="button" class="secondary" aria-expanded="false"
-            aria-controls="reactionPicker">😊 Reactions</button>
-          <div id="reactionPicker" class="reaction-picker" role="group" aria-label="Choose a meeting reaction" hidden>
-            <button type="button" data-reaction="❤️" aria-label="Send heart reaction">❤️</button>
-            <button type="button" data-reaction="👏" aria-label="Send clapping reaction">👏</button>
-            <button type="button" data-reaction="👍" aria-label="Send thumbs up reaction">👍</button>
-            <button type="button" data-reaction="😂" aria-label="Send laughing reaction">😂</button>
-            <button type="button" data-reaction="🙌" aria-label="Send raised hands reaction">🙌</button>
-            <button type="button" data-reaction="ayeeya" aria-label=say ayyeyaaa">ayeeya</button>
-            <button type="button" data-reaction="powa powa" aria-label="Send powa powa reaction">🔥</button>
-            <button type="button" data-reaction="drama team" aria-label="Send fire reaction">🔥</button>
-            <button type="button" data-reaction="🔥" aria-label="Send fire reaction">🔥</button>
-            <button type="button" data-reaction="🔥" aria-label="Send fire reaction">🔥</button>
-            <button type="button" data-reaction="🔥" aria-label="Send fire reaction">🔥</button>
-            <button type="button" data-reaction="🔥" aria-label="Send fire reaction">🔥</button>
-            <button type="button" data-reaction="🔥" aria-label="Send fire reaction">🔥</button>
-          </div>
-        </div>
         <button id="screenButton" type="button" class="secondary">Share screen</button>
         <button id="leaveButton" type="button">Leave room</button>
       </div>
@@ -921,6 +928,11 @@
       <div class="room">
         <div id="participants" class="participants">
           <div class="empty">No one is live. Join to start.</div>
+        </div>
+        <div id="reactionPickerWrap" class="reaction-picker-wrap" hidden>
+          <button id="reactionPickerButton" type="button" class="secondary" aria-expanded="false"
+            aria-controls="reactionPicker">😊 Reactions</button>
+          <div id="reactionPicker" class="reaction-picker" role="group" aria-label="Choose a meeting reaction" hidden></div>
         </div>
         <div id="reactionLayer" class="reaction-layer" aria-hidden="true"></div>
         <div id="meetingPauseOverlay" class="meeting-pause-overlay" role="status" aria-live="polite" hidden>
@@ -953,9 +965,20 @@
     const micButton = document.getElementById('micButton');
     const cameraButton = document.getElementById('cameraButton');
     const handButton = document.getElementById('handButton');
+    const roomStage = document.querySelector('.room');
+    const reactionPickerWrap = document.getElementById('reactionPickerWrap');
     const reactionPickerButton = document.getElementById('reactionPickerButton');
     const reactionPicker = document.getElementById('reactionPicker');
-    const reactionButtons = [...reactionPicker.querySelectorAll('[data-reaction]')];
+    const allowedReactions = new Set(['❤️', 'ayeeya', 'powa powa', 'drama team', 'guardian of the heaven we are blessed', '👏', 'bombocratii😂', '👍', '😂', '🙌', '🔥', '🤔', '🤑', '😒', '😟', '🥱', '☝️', '🙋‍♂️', '🥰', '😘', '😍', '👿', '👨🏾‍❤️‍👨🏻', '👩‍👩‍👦‍👦', '🤴', '👸', '🙆‍♂️', '🙅', '🙇‍♂️', '💪', '🤳', '👂', '👎', '🩴', '🎵', '🎶', '🔑', '💞', '💔', '💚', '💤', '🆗', '❌', '🔞']);
+    const reactionButtons = [...allowedReactions].map(reaction => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.reaction = reaction;
+      button.setAttribute('aria-label', `Send ${reaction} reaction`);
+      button.textContent = reaction;
+      reactionPicker.append(button);
+      return button;
+    });
     const meetingToastsEl = document.getElementById('meetingToasts');
     const reactionLayer = document.getElementById('reactionLayer');
     const screenButton = document.getElementById('screenButton');
@@ -977,7 +1000,6 @@
     let activeMeetingLeaders = [];
     const activeSpeakerIdentities = new Set();
     const raisedHandIdentities = new Set();
-    const allowedReactions = new Set(['❤️','ayeeya', 'powa powa','drama team', 'guardian of the heaven we are bellesed', '👏','bombocratii😟', '👍', '😂', '🙌', '🔥' , '🤔','🤑','😒','😟','🥱','☝️','🙋‍♂️','🥰','😘','😍','👿','👨🏾‍❤️‍👨🏻','👩‍👩‍👦‍👦','🤴','👸','🙆‍♂️','🙅','🙇‍♂️','💪','🤳','👂','👎','🩴','🎵','🎶','🔑','💞','💔','💚','💤','🆗','❌','🔞']);
     const reactionCooldownMs = 900;
     const lastReactionReceivedAt = new Map();
     let reactionCooldownUntil = 0;
@@ -1605,9 +1627,52 @@
     }
 
     function setReactionPickerOpen(isOpen) {
-      reactionPicker.hidden = !isOpen;
-      reactionPickerButton.setAttribute('aria-expanded', String(isOpen));
+      const shouldOpen = Boolean(isOpen) && !reactionPickerWrap.hidden;
+      reactionPicker.hidden = !shouldOpen;
+      reactionPickerButton.setAttribute('aria-expanded', String(shouldOpen));
+      const localTile = reactionPickerWrap.closest('.participant');
+      localTile?.classList.toggle('is-reaction-picker-open', shouldOpen);
+      roomStage?.classList.toggle('has-open-reaction-picker', shouldOpen);
+      if (shouldOpen) positionReactionPicker();
+      else {
+        reactionPicker.style.removeProperty('left');
+        reactionPicker.style.removeProperty('top');
+        reactionPicker.style.removeProperty('width');
+      }
     }
+
+    function positionReactionPicker() {
+      if (reactionPicker.hidden || !reactionPickerButton.isConnected) return;
+      const viewportPadding = 12;
+      const gap = 8;
+      const viewportWidth = window.innerWidth;
+      const viewportHeight = window.innerHeight;
+      const width = Math.max(0, Math.min(350, viewportWidth - viewportPadding * 2));
+      reactionPicker.style.width = `${width}px`;
+      const trigger = reactionPickerButton.getBoundingClientRect();
+      const picker = reactionPicker.getBoundingClientRect();
+      const popupHeight = Math.min(picker.height || reactionPicker.scrollHeight, Math.max(0, viewportHeight - viewportPadding * 2));
+      const spaceAbove = trigger.top - viewportPadding;
+      const spaceBelow = viewportHeight - trigger.bottom - viewportPadding;
+      let top;
+      if (spaceAbove >= popupHeight + gap) top = trigger.top - popupHeight - gap;
+      else if (spaceBelow >= popupHeight + gap) top = trigger.bottom + gap;
+      else top = spaceAbove >= spaceBelow ? viewportPadding : viewportHeight - popupHeight - viewportPadding;
+      const maxLeft = Math.max(viewportPadding, viewportWidth - picker.width - viewportPadding);
+      const left = Math.max(viewportPadding, Math.min(trigger.right - picker.width, maxLeft));
+      const maxTop = Math.max(viewportPadding, viewportHeight - popupHeight - viewportPadding);
+      reactionPicker.style.left = `${left}px`;
+      reactionPicker.style.top = `${Math.max(viewportPadding, Math.min(top, maxTop))}px`;
+    }
+
+    function setRoomControlsVisible(isVisible) {
+      controls.hidden = !isVisible;
+      reactionPickerWrap.hidden = !isVisible;
+      if (!isVisible) setReactionPickerOpen(false);
+    }
+
+    window.addEventListener('resize', positionReactionPicker);
+    window.addEventListener('scroll', positionReactionPicker, true);
 
     function setActiveSpeakers(speakers, activeRoom = room) {
       if (activeRoom && room !== activeRoom) return;
@@ -1752,6 +1817,8 @@
           : `Make ${participantName} the main spotlight`);
       }
       participantsEl.prepend(tile);
+      const localTile = tiles.get(room?.localParticipant?.identity);
+      if (localTile && tile !== localTile) participantsEl.prepend(localTile);
       updateSpotlightModerationControls();
     }
 
@@ -1912,6 +1979,7 @@
       if (!tile) {
         tile = document.createElement('div');
         tile.className = 'participant';
+        if (participant.isLocal) tile.classList.add('is-local-participant');
         tile.dataset.identity = participant.identity;
         const handControls = document.createElement('div');
         handControls.className = 'raised-hand-controls';
@@ -1950,6 +2018,7 @@
         participantsEl.append(tile);
         syncRaisedHandTile(tile, participant.identity);
       }
+      if (participant.isLocal && reactionPickerWrap.parentElement !== tile) tile.append(reactionPickerWrap);
       syncMeetingPauseButton();
       return tile;
     }
@@ -2008,7 +2077,7 @@
       meetingControlToken = '';
       canControlMeeting = false;
       controlStateKnown = false;
-      controls.hidden = true;
+      setRoomControlsVisible(false);
       stopMeetingChat();
       joinButton.disabled = false;
       syncLocalMediaControls();
@@ -2033,7 +2102,7 @@
       clearRoomTiles(leavingRoom);
       displayMeetingLeaders([]);
       showEmptyRoom('You left the meeting.');
-      controls.hidden = true;
+      setRoomControlsVisible(false);
       stopMeetingChat();
       joinButton.disabled = false;
       syncLocalMediaControls();
@@ -2182,7 +2251,7 @@
         }
         setActiveSpeakers([room.localParticipant, ...room.remoteParticipants.values()].filter(participant => participant.isSpeaking), activeRoom);
         screenButton.textContent = 'Share screen';
-        controls.hidden = false;
+        setRoomControlsVisible(true);
         await refreshMeetingControlState();
         addMeetingMessage('You joined the meeting.');
         setStatus(`Connected to ${data.roomName}.`, 'success');
@@ -2202,7 +2271,7 @@
         }
         displayMeetingLeaders([]);
         showEmptyRoom('No one is live. Join to start.');
-        controls.hidden = true;
+        setRoomControlsVisible(false);
         stopMeetingChat();
         syncLocalMediaControls();
         setStatus(error.message || 'Could not join the room.', 'error');

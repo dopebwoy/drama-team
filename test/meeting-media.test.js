@@ -11,7 +11,7 @@ test('meeting starts with mic and camera off before showing controls, without re
   const connectAt = html.indexOf('await room.connect(data.serverUrl, data.token)');
   const microphoneOffAt = html.indexOf('await room.localParticipant.setMicrophoneEnabled(false)');
   const cameraOffAt = html.indexOf('await room.localParticipant.setCameraEnabled(false)');
-  const showControlsAt = html.indexOf('controls.hidden = false', cameraOffAt);
+  const showControlsAt = html.indexOf('setRoomControlsVisible(true)', cameraOffAt);
 
   assert.match(html, /id="micButton"[^>]*data-enabled="false"[^>]*aria-pressed="false"/);
   assert.match(html, /id="cameraButton"[^>]*data-enabled="false"[^>]*aria-pressed="false"/);
@@ -74,7 +74,21 @@ test('raise hand broadcasts over LiveKit data and only hosts can lower another p
 
 test('reaction picker broadcasts approved emojis with a cooldown and named floating animations', async () => {
   const html = await readFile(path.join(projectRoot, 'meeting.html'), 'utf8');
-  for (const emoji of ['❤️', '👏', '👍', '😂', '🙌', '🔥']) assert.ok(html.includes(`data-reaction="${emoji}"`));
+  for (const reaction of ['❤️', 'ayeeya', 'powa powa', 'drama team', 'guardian of the heaven we are blessed', '👏', 'bombocratii😂', '👍', '😂', '🙌', '🔥']) {
+    assert.ok(html.includes(`'${reaction}'`));
+  }
+  assert.match(html, /const reactionButtons = \[\.\.\.allowedReactions\]\.map\(reaction => \{/);
+  assert.match(html, /button\.dataset\.reaction = reaction/);
+  assert.match(html, /button\.textContent = reaction/);
+  assert.match(html, /reactionPicker\.append\(button\)/);
+  assert.ok(html.indexOf('id="reactionPickerWrap"') > html.indexOf('<div class="room">'));
+  assert.match(html, /class="reaction-picker" role="group" aria-label="Choose a meeting reaction" hidden><\/div>/);
+  assert.match(html, /if \(participant\.isLocal\) tile\.classList\.add\('is-local-participant'\)/);
+  assert.match(html, /if \(participant\.isLocal && reactionPickerWrap\.parentElement !== tile\) tile\.append\(reactionPickerWrap\)/);
+  assert.match(html, /if \(localTile && tile !== localTile\) participantsEl\.prepend\(localTile\)/);
+  assert.match(html, /position: fixed;[\s\S]*?max-height: min\(45vh, 300px\)/);
+  assert.match(html, /reactionPickerButton\.getBoundingClientRect\(\)/);
+  assert.match(html, /Math\.min\(trigger\.right - picker\.width, maxLeft\)/);
   assert.match(html, /type: 'reaction', identity: activeRoom\.localParticipant\.identity, emoji/);
   assert.match(html, /Date\.now\(\) < reactionCooldownUntil/);
   assert.match(html, /receivedAt - \(lastReactionReceivedAt\.get\(sender\.identity\) \|\| 0\) < reactionCooldownMs/);
@@ -109,7 +123,7 @@ test('meeting controls use a compact three-column layout on phones while desktop
   const html = await readFile(path.join(projectRoot, 'meeting.html'), 'utf8');
   assert.match(html, /\.join-form,\.controls \{ display:flex; gap:10px/);
   assert.match(html, /@media\(max-width:640px\) \{\s*#roomControls:not\(\[hidden\]\) \{ display:grid; grid-template-columns:repeat\(3,minmax\(0,1fr\)\); gap:6px/);
-  assert.match(html, /#roomControls > button, #roomControls \.reaction-picker-wrap > button \{ width:100%; min-height:42px; padding:6px 8px; border-radius:6px; font-size:12px/);
+  assert.match(html, /#roomControls > button \{ width:100%; min-width:0; min-height:42px; padding:6px 8px; border-radius:6px; font-size:12px/);
 });
 
 test('both meeting consoles show mic and camera status with remote moderation controls', async () => {

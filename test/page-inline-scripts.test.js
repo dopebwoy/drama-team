@@ -43,6 +43,13 @@ test('store page loads its cacheable stylesheet and deferred page script', async
   assert.equal(result.status, 0, `store.js did not parse: ${result.stderr}`);
 });
 
+test('guard timeout aborts are silent while cached access remains valid', async () => {
+  const guard = await readFile(path.join(projectRoot, 'guard.js'), 'utf8');
+  assert.match(guard, /function hasValidCachedAccess\(\)/);
+  assert.match(guard, /if \(controller\.signal\.aborted\)[\s\S]*?timeoutError\.name = 'AbortError'/);
+  assert.match(guard, /if \(aborted && hasValidCachedAccess\(\)\) return;/);
+});
+
 test('Latest upload cards prefer upload titles and only request lazy thumbnails', async () => {
   const html = await readFile(path.join(projectRoot, 'index.html'), 'utf8');
   assert.match(html, /select\("file_name, group_title, storage_path, created_at"\)/);

@@ -94,10 +94,22 @@
     try { sessionStorage.setItem(cacheKey, JSON.stringify({ checkedAt: Date.now(), identity: currentIdentity(), state })); }
     catch { /* Access checks still work when storage is unavailable. */ }
   }
+  function hasValidCachedAccess() {
+    const state = (readFreshCache() || readCachedAccess())?.state;
+    return Boolean(state && state.blocked !== true && state.paused !== true && !(pageName === 'meeting.html' && state.bannedFromMeet === true));
+  }
   async function guardFetch(url, options = {}) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);
     try { return await fetch(url, { ...options, signal: controller.signal }); }
+    catch (error) {
+      if (controller.signal.aborted) {
+        const timeoutError = new Error('Access check timed out');
+        timeoutError.name = 'AbortError';
+        throw timeoutError;
+      }
+      throw error;
+    }
     finally { clearTimeout(timeout); }
   }
   const accessStyle = document.createElement('style');
@@ -270,6 +282,8 @@
       if (accessLocked && !deniedMessage(state)) { location.reload(); return; }
       applyState(state);
     } catch (error) {
+      const aborted = error?.name === 'AbortError' || /signal is aborted|aborted without reason/i.test(error?.message || '');
+      if (aborted && hasValidCachedAccess()) return;
       const message = `Site access check failed: ${error.message || 'network error'}.`;
       show(message, 'warning');
     }

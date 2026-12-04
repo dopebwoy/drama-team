@@ -43,7 +43,7 @@ test('auto-rejoin uses the normal strict mute-first flow and restores chat after
   const microphoneOff = meeting.indexOf('await room.localParticipant.setMicrophoneEnabled(false)', connect);
   const cameraOff = meeting.indexOf('await room.localParticipant.setCameraEnabled(false)', microphoneOff);
   const chatStart = meeting.indexOf('startMeetingChat(data.roomName)', cameraOff);
-  const controlsShown = meeting.indexOf('controls.hidden = false', cameraOff);
+  const controlsShown = meeting.indexOf('setRoomControlsVisible(true)', cameraOff);
   assert.ok(connect >= 0 && microphoneOff > connect && cameraOff > microphoneOff);
   assert.ok(chatStart > cameraOff && controlsShown > cameraOff);
   assert.match(meeting, /data-enabled="false" aria-pressed="false"/);

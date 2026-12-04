@@ -78,8 +78,12 @@
             </div>
 
                 <div class="tool" id="videoUploadStatus" role="status" aria-live="polite" hidden>
-                    <progress id="videoProgress" max="100" value="0"></progress>
+                    <progress id="videoProgress" max="100" value="0" aria-label="Overall upload progress"></progress>
                     <span id="videoProgressText"></span>
+                    <div id="photoQueueActions" class="photo-queue-actions" hidden>
+                        <button type="button" id="retryFailedPhotos">Retry failed</button>
+                        <button type="button" id="clearFailedPhotos">Clear failed</button>
+                    </div>
                 </div>
 
                 <div class="tool" id="viewControl">

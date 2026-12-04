@@ -1,4 +1,4 @@
-const CACHE_NAME = 'drama-team-shell-v7';
+const CACHE_NAME = 'drama-team-shell-v8';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -135,7 +135,7 @@ async function getPendingPhotoUploadBatch(limit = 2) {
     request.onsuccess = () => {
       const cursor = request.result;
       if (!cursor || items.length >= limit) return;
-      items.push(cursor.value);
+      if (cursor.value.status !== 'failed') items.push(cursor.value);
       if (items.length < limit) cursor.continue();
     };
   });
@@ -145,8 +145,13 @@ async function getPendingPhotoUploadBatch(limit = 2) {
 async function getPendingPhotoUploadCount() {
   let count = 0;
   await photoQueueTransaction('readonly', store => {
-    const request = store.count();
-    request.onsuccess = () => { count = request.result || 0; };
+    const request = store.openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      if (cursor.value.status !== 'failed') count++;
+      cursor.continue();
+    };
   });
   return count;
 }
@@ -158,7 +163,7 @@ async function claimPendingPhotoUpload(id) {
     const request = store.get(id);
     request.onsuccess = () => {
       const item = request.result;
-      if (!item || item.leaseUntil > Date.now()) return;
+      if (!item || item.status === 'failed' || item.leaseUntil > Date.now()) return;
       item.leaseUntil = Date.now() + 5 * 60 * 1000;
       item.leaseToken = leaseToken;
       store.put(item);
@@ -179,6 +184,29 @@ async function releasePendingPhotoUpload(id, leaseToken) {
       store.put(item);
     };
   });
+}
+
+async function markPendingPhotoUploadFailed(id, leaseToken, error) {
+  await photoQueueTransaction('readwrite', store => {
+    const request = store.get(id);
+    request.onsuccess = () => {
+      const item = request.result;
+      if (!item || item.leaseToken !== leaseToken) return;
+      item.status = 'failed';
+      item.failedAt = Date.now();
+      item.failureReason = String(error?.message || error || 'Upload rejected.').slice(0, 500);
+      item.failureStatus = Number(error?.status || error?.statusCode) || null;
+      item.leaseUntil = 0;
+      delete item.leaseToken;
+      store.put(item);
+    };
+  });
+}
+
+function isPermanentPhotoUploadError(error) {
+  const status = Number(error?.status || error?.statusCode);
+  return status === 400 || status === 403 ||
+    /row-level security policy|violates row level security|permission denied|invalid (?:mime|content[- ]type|file|path|filename)|unsupported (?:mime|content[- ]type)/i.test(String(error?.message || error));
 }
 
 async function deletePendingPhotoUpload(id) {
@@ -204,7 +232,11 @@ async function findPhotoByHash(item) {
     headers: photoUploadHeaders(item, { Accept: 'application/json' }),
     cache: 'no-store'
   });
-  if (!response.ok) throw new Error(`Could not check for duplicate photo (${response.status}).`);
+  if (!response.ok) {
+    const error = new Error(`Could not check for duplicate photo (${response.status}).`);
+    error.status = response.status;
+    throw error;
+  }
   return (await response.json())[0] || null;
 }
 
@@ -226,7 +258,9 @@ async function uploadPhotoObjectInBackground(item, path, blob, contentType, cach
   });
   if (!response.ok) {
     const message = await response.text();
-    throw new Error(message || `Photo storage upload failed (${response.status}).`);
+    const error = new Error(message || `Photo storage upload failed (${response.status}).`);
+    error.status = response.status;
+    throw error;
   }
 }
 
@@ -285,7 +319,9 @@ async function uploadPendingPhotoInBackground(item) {
   }
   if (!response.ok) {
     const message = await response.text();
-    throw new Error(message || `Could not save the photo gallery record (${response.status}).`);
+    const error = new Error(message || `Could not save the photo gallery record (${response.status}).`);
+    error.status = response.status;
+    throw error;
   }
 }
 
@@ -293,6 +329,7 @@ async function resumePendingPhotoUploads() {
   const queue = await getPendingPhotoUploadBatch(2);
   let completed = 0;
   let failures = 0;
+  let permanentFailures = 0;
   for (const queuedItem of queue) {
     const item = await claimPendingPhotoUpload(queuedItem.id);
     if (!item) continue;
@@ -301,19 +338,33 @@ async function resumePendingPhotoUploads() {
       await deletePendingPhotoUpload(item.id);
       completed++;
     } catch (error) {
-      failures++;
       console.error(`Background photo upload failed for ${item.fileName}:`, error);
-      try {
-        await releasePendingPhotoUpload(item.id, item.leaseToken);
-      } catch (releaseError) {
-        console.error(`Could not release the photo upload queue item ${item.id}:`, releaseError);
+      if (isPermanentPhotoUploadError(error)) {
+        try {
+          await markPendingPhotoUploadFailed(item.id, item.leaseToken, error);
+          permanentFailures++;
+        } catch (markError) {
+          failures++;
+          console.error(`Could not mark the rejected photo queue item ${item.id} as failed:`, markError);
+          try { await releasePendingPhotoUpload(item.id, item.leaseToken); }
+          catch (releaseError) { console.error(`Could not release the photo upload queue item ${item.id}:`, releaseError); }
+        }
+      } else {
+        failures++;
+        try {
+          await releasePendingPhotoUpload(item.id, item.leaseToken);
+        } catch (releaseError) {
+          console.error(`Could not release the photo upload queue item ${item.id}:`, releaseError);
+        }
       }
     }
   }
 
-  if (completed) {
+  if (completed || permanentFailures) {
     const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    clients.forEach(client => client.postMessage({ type: 'dtm-photo-upload-complete' }));
+    clients.forEach(client => client.postMessage({
+      type: completed ? 'dtm-photo-upload-complete' : 'dtm-photo-upload-queue-updated'
+    }));
   }
   const remaining = await getPendingPhotoUploadCount();
   if (failures) throw new Error(`${failures} background photo upload${failures === 1 ? '' : 's'} need another retry.`);

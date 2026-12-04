@@ -53,6 +53,42 @@ create index if not exists photos_group_title_created_at_idx
 create index if not exists videos_group_title_created_at_idx
   on public.videos (group_title, created_at desc);
 
+create or replace function public.rename_gallery_group(p_old_title text, p_new_title text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $$
+declare
+  renamed_photos integer;
+  renamed_videos integer;
+  clean_old_title text := btrim(p_old_title);
+  clean_new_title text := btrim(p_new_title);
+begin
+  if clean_old_title is null or char_length(clean_old_title) not between 1 and 255 then
+    raise exception 'Choose a valid existing group title.' using errcode = '22023';
+  end if;
+  if clean_new_title is null or char_length(clean_new_title) not between 1 and 255 then
+    raise exception 'The new group title must contain 1 to 255 characters.' using errcode = '22023';
+  end if;
+
+  update public.photos
+  set group_title = clean_new_title
+  where lower(btrim(group_title)) = lower(clean_old_title);
+  get diagnostics renamed_photos = row_count;
+
+  update public.videos
+  set group_title = clean_new_title
+  where lower(btrim(group_title)) = lower(clean_old_title);
+  get diagnostics renamed_videos = row_count;
+
+  return jsonb_build_object('photos', renamed_photos, 'videos', renamed_videos);
+end;
+$$;
+
+revoke all on function public.rename_gallery_group(text, text) from public, anon, authenticated;
+grant execute on function public.rename_gallery_group(text, text) to service_role;
+
 drop policy if exists "Public can add videos" on public.videos;
 create policy "Public can add videos"
   on public.videos for insert

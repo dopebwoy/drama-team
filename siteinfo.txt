@@ -19,7 +19,7 @@ When working on this project, treat the current source code and configuration as
 CURRENT PROJECT OVERVIEW
 
 Last refreshed: 2026-12-04
-Scope: extracted store styles and logic into cacheable store.css/store.js, limited gallery DOM creation and background work for low-RAM mobile devices, made access checks non-blocking, and pinned the generated custom reaction picker to the local video tile with viewport-clamped positioning. Access-check timeouts now stay silent when cached access is valid. `node --test` passes all 106 tests. No live deployment or external service checks were run.
+Scope: store photo upload compression and IndexedDB failure recovery, whole-group rename controls, store asset caching, low-RAM gallery behavior, access checks, and meeting reactions. `node --test` passes all 110 tests and `git diff --check` is clean. No live deployment or external service checks were run.
 
 PROJECT PURPOSE AND TECHNOLOGY
 
@@ -30,7 +30,7 @@ The frontend is built with standard HTML, CSS, and browser JavaScript, with styl
 MAIN WEBSITE PAGES
 
 - index.html: homepage with community information, latest gallery uploads, active contribution event, meeting status, and app installation options.
-- store.html: grouped photo and video gallery shell with upload, browsing, preview, download, and video thumbnail features. Its deferred page logic is in store.js and its styles are in store.css. Gallery groups create five cards initially and add later cards in batches on request. Photo uploads are resized/compressed in the browser, stored in a persistent IndexedDB retry queue, and use XHR progress; supported browsers can resume queued uploads through Background Sync. Photo groups have an add-photos control. Video bytes are stored in private B2; Supabase stores gallery metadata and related images or thumbnails.
+- store.html: grouped photo and video gallery shell with upload, browsing, preview, download, and video thumbnail features. Its deferred page logic is in store.js and its styles are in store.css. Gallery groups create five cards initially and add later cards in batches on request. Each group has an accessible three-dot menu for Add images and manager-authorized Rename. Photo uploads are resized/compressed to clean `.jpg` / `image/jpeg` files where conversion is supported, stored in a persistent IndexedDB queue, and use a four-worker mobile/low-memory or five-worker desktop pool with aggregate XHR progress. Permanent policy/validation failures are held out of auto-resume and can be retried or cleared from the status banner. Supported browsers can resume queued uploads through Background Sync. Video bytes are stored in private B2; Supabase stores gallery metadata and related images or thumbnails.
 - about.html: community mission, website features, and member guide.
 - contact.html: public contact form.
 - contributions.html: active fundraising event, MTN MoMo contribution instructions, payment claims, comments, and payment status.
@@ -46,12 +46,12 @@ MAIN WEBSITE PAGES
 SHARED BROWSER JAVASCRIPT
 
 - guard.js: registers devices and checks site pause, blocks, meeting bans, and manager sessions. It uses cached access state for fast display, verifies status asynchronously, suppresses timed-out background fetch warnings when cached access remains valid, and immediately locks or redirects after confirmed denial.
-- store.js: deferred gallery, preview, upload, compression, progress, and IndexedDB queue logic shared by store.html across visits.
+- store.js: deferred gallery, preview, upload, compression, aggregate batch progress, bounded photo worker pool, and IndexedDB queue logic shared by store.html across visits. Queue scans retain only item IDs and small metadata in memory; each worker loads its photo when ready.
 - store.css: cacheable store page styles, including lightweight mobile card effects.
 - ledger-actions.js: adds contribution ledger interactions, including context-menu and touch controls.
 - meeting-float.js: creates a draggable floating meeting card and shares meeting state between tabs through browser storage and BroadcastChannel.
 - pwa.js: handles install prompts, browser-specific installation guidance, installer downloads, and a site visit reminder.
-- sw.js: service worker for offline navigation, cache-first static assets, small shell-cache batches, Background Sync upload batches, and notification interactions. It caches store.css and store.js separately from the gallery HTML.
+- sw.js: service worker for offline navigation, cache-first static assets, small shell-cache batches, Background Sync upload batches, and notification interactions. Cache version is v8; it caches store.css and store.js separately from the gallery HTML and skips failed queue entries.
 - treasurer-lightbox.js: lightbox behavior for treasurer photos.
 
 NETLIFY SERVERLESS FUNCTIONS
@@ -61,6 +61,7 @@ NETLIFY SERVERLESS FUNCTIONS
 - contributions.mjs: public contribution data and event, payment, comment, PIN-protected approval, rejection, and treasurer phone-change actions.
 - contact-submit.mjs: validates and saves contact form messages.
 - contact-messages.mjs: lets an authorized manager list contact messages and mark them read.
+- gallery-group-rename.mjs: verifies a signed Umukomite session before requesting a whole-group rename through the service-role database RPC.
 - livekit-token.mjs: creates room access tokens after device and role checks.
 - livekit-status.mjs: reports meeting status and handles schedule expiration state.
 - livekit-moderate.mjs: lists participants and applies manager moderation actions.
@@ -87,7 +88,7 @@ SUPABASE SCHEMAS AND FUNCTIONS
 - supabase/meeting-chat.sql: live meeting chat, deleted chat archive, access rules, and Realtime publication setup.
 - supabase/push_subscriptions.sql: private browser push subscription records.
 - supabase/deleted-media-archive.sql: metadata for deleted photos and videos archived in B2.
-- supabase/gallery-groups.sql: gallery group-title columns, validation, indexes, and video insert policy.
+- supabase/gallery-groups.sql: gallery group-title columns, validation, indexes, video insert policy, and a service-role-only rename RPC for photo and video groups. Apply this SQL before using group rename.
 - supabase/videos.sql: video metadata schema for private B2 files.
 - supabase/functions/get-upload-url/index.ts: Deno Edge Function that signs B2 video upload and playback requests.
 - supabase/config.toml: Supabase Edge Function configuration.
@@ -125,11 +126,11 @@ IMAGES AND LOCAL INSTALLER ARTIFACTS
 
 AUTOMATED TESTS
 
-Node tests are in test/: app-download.test.js, contact-messages.test.js, contributions-pin.test.js, deleted-media-archive.test.js, livekit-moderate.test.js, livekit-token.test.js, manager-moderation.test.js, manager-name-update.test.js, manager-password-setting.test.js, meeting-chat.test.js, meeting-float.test.js, meeting-media.test.js, meeting-nav-status.test.js, meeting-rejoin.test.js, meeting-scheduler.test.js, page-inline-scripts.test.js, pwa-downloads.test.js, pwa-install.test.js, and treasurer-photo.test.js. They cover downloads, contact inbox, contribution approvals, deleted-media archival, meeting tokens/chat/moderation/scheduling/UI, manager sessions, PWA behavior, inline scripts, and treasurer photos.
+Node tests are in test/: app-download.test.js, contact-messages.test.js, contributions-pin.test.js, deleted-media-archive.test.js, gallery-group-rename.test.js, livekit-moderate.test.js, livekit-token.test.js, manager-moderation.test.js, manager-name-update.test.js, manager-password-setting.test.js, meeting-chat.test.js, meeting-float.test.js, meeting-media.test.js, meeting-nav-status.test.js, meeting-rejoin.test.js, meeting-scheduler.test.js, page-inline-scripts.test.js, pwa-downloads.test.js, pwa-install.test.js, and treasurer-photo.test.js. They cover downloads, contact inbox, contribution approvals, deleted-media archival, manager-authorized gallery renames and upload handling, meeting tokens/chat/moderation/scheduling/UI, manager sessions, PWA behavior, inline scripts, and treasurer photos.
 
 CURRENT CHECKUP NOTES
 
-- 2026-12-04: `store.html` now loads page styles from cacheable `store.css` and page logic from deferred `store.js`; `sw.js` static shell cache is v7 and includes both files. Store and Umukomite galleries initially render five cards per group, with additional cards appended only on demand; image previews use lazy loading and async decoding, and availability/realtime DOM work is bounded or skipped when data is unchanged. Mobile card backgrounds and shadows are simplified across store, Umukomite, contributions, and meeting pages. `guard.js` displays pages during cached/background access checks while retaining manager/device enforcement, and suppresses aborted timeout warnings when a valid cached access state is available. Store photo uploads retain client-side compression, the `+` group button, per-file progress, and the persistent IndexedDB auto-resume queue; queue work is batched. `meeting.html` generates reaction buttons and labels from the allowed-reaction set, keeps the local participant's tile first in the grid, and anchors a compact scrollable picker to that tile with viewport-clamped positioning; desktop controls and the three-column mobile layout remain. Removed the temporary `.extract-store.cjs` helper. Final `node --test`: 106 passed, 0 failed; `git diff --check` is clean. The `.env` remains ignored and no credential-like literal assignments were detected in added diff lines. Live mobile, Supabase, LiveKit, and deployment behavior were not tested.
+- 2026-12-04: Store styles and page logic are separate cacheable `store.css` and deferred `store.js` assets; service-worker shell cache is v8. Store and Umukomite galleries initially render five cards per group and append more only on request; previews use lazy loading and async decoding, and mobile card effects are simplified. `guard.js` keeps cached pages responsive while checking site/device access asynchronously and suppresses timeout warnings when cached access is valid. Photo uploads retain resize/compression, a four-worker mobile/low-memory or five-worker desktop pool, monotonic aggregate XHR progress, batch-level gallery rendering, and persistent IndexedDB auto-resume. Photo files now use clean `.jpg` names with `image/jpeg`; failed HTTP 400/403 or recognized policy/validation queue records are excluded from automatic retries and surfaced with Retry failed / Clear failed actions. The service worker follows the same failed-item rules. Every gallery group has a `⋮` menu for Add images and Rename. Renames require a signed manager session and use a service-role-only SQL function to update matching photo and video group titles together; apply `supabase/gallery-groups.sql` to enable it. Meeting reactions remain generated from the allowed-reaction list and anchored to the local participant tile. Repository SQL has no photo table or `storage.objects` policy definitions, so the deployed Supabase policies were not verified and remain an external setup dependency. `node --test`: 110 passed, 0 failed; `git diff --check`: clean. No migration, deployment, or live service check was run.
 - Earlier on 2026-12-04: Added compact photo-group add buttons, trimmed/case-insensitive group matching, client-side photo optimization (2048px maximum dimension and JPEG/WebP quality 0.85), per-file XHR upload progress, and a persistent IndexedDB upload queue with wake lock and connectivity/visibility resume in store.html. Added Background Sync processing of pending photos in sw.js and incremented the service-worker cache version. Existing gallery sort/view/expansion and video upload paths were retained. The initial `node --test` attempt could not execute in the Windows sandbox; the later passing verification is recorded above. Live Supabase, Background Sync, and mobile behavior were not verified at that time.
 - 2026-12-03: Added active-speaker notices and tile highlights, LiveKit data-channel hand raising, host hand lowering, and live emoji reactions to meeting.html. Verified with `node --test test/meeting-media.test.js test/page-inline-scripts.test.js` (19 tests passed). The change was checked locally; live LiveKit behavior was not verified.
 - The project-context inventory refresh was based on local source and configuration inspection; tests and build checks were not run during that inventory refresh.

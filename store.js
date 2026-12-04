@@ -112,6 +112,8 @@ window.dataLayer = window.dataLayer || [];
         let photoQueueRunning = false;
         let photoBatchBusy = false;
         let photoUploadActive = false;
+        let photoGalleryRefreshPending = false;
+        let failedPhotoQueueCount = 0;
         let pendingPhotoGroupTitle = "";
         let uploadWakeLock = null;
 
@@ -139,6 +141,9 @@ window.dataLayer = window.dataLayer || [];
         const videoUploadStatus = document.getElementById("videoUploadStatus");
         const videoProgress = document.getElementById("videoProgress");
         const videoProgressText = document.getElementById("videoProgressText");
+        const photoQueueActions = document.getElementById("photoQueueActions");
+        const retryFailedPhotosButton = document.getElementById("retryFailedPhotos");
+        const clearFailedPhotosButton = document.getElementById("clearFailedPhotos");
         const thumbnailBackfillTool = document.getElementById("thumbnailBackfillTool");
         const thumbnailBackfillButton = document.getElementById("thumbnailBackfillButton");
         const thumbnailBackfillStatus = document.getElementById("thumbnailBackfillStatus");
@@ -351,16 +356,10 @@ window.dataLayer = window.dataLayer || [];
             try {
                 bitmap = await createImageBitmap(file);
             } catch (error) {
-                if (file.size <= MAX_FILE_SIZE) return file;
                 throw new Error(`Could not decode ${file.name} for mobile photo optimization: ${error.message}`);
             }
 
             const maxDimension = 2048;
-            if (bitmap.width <= maxDimension && bitmap.height <= maxDimension && file.size <= 2 * 1024 * 1024) {
-                bitmap.close();
-                return file;
-            }
-
             const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
             const width = Math.max(1, Math.round(bitmap.width * scale));
             const height = Math.max(1, Math.round(bitmap.height * scale));
@@ -372,25 +371,19 @@ window.dataLayer = window.dataLayer || [];
                 bitmap.close();
                 throw new Error("Could not create an image optimization canvas.");
             }
+            context.fillStyle = "#fff";
+            context.fillRect(0, 0, width, height);
             context.drawImage(bitmap, 0, 0, width, height);
             bitmap.close();
 
-            const candidates = [];
-            for (const type of ["image/webp", "image/jpeg"]) {
-                const blob = await new Promise(resolve => canvas.toBlob(resolve, type, 0.85));
-                if (blob && blob.type === type) candidates.push(blob);
-            }
-            const optimized = candidates.sort((a, b) => a.size - b.size)[0];
-            if (!optimized) throw new Error(`Could not compress ${file.name} as JPEG or WebP.`);
+            const optimized = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.85));
+            if (!optimized || optimized.type !== "image/jpeg") throw new Error(`Could not compress ${file.name} as JPEG.`);
             if (optimized.size > MAX_FILE_SIZE) {
                 throw new Error(`${file.name} is still larger than ${formatFileSize(MAX_FILE_SIZE)} after optimization.`);
             }
-            if (optimized.size >= file.size && scale === 1) return file;
-
-            const extension = optimized.type === "image/webp" ? ".webp" : ".jpg";
-            const baseName = file.name.replace(/\.[^.]+$/, "");
-            return new File([optimized], `${baseName}${extension}`, {
-                type: optimized.type,
+            const baseName = file.name.replace(/(?:\.(?:jpe?g|png|gif|webp|heic|heif|avif|bmp))+$/i, "") || "photo";
+            return new File([optimized], `${baseName}.jpg`, {
+                type: "image/jpeg",
                 lastModified: file.lastModified
             });
         }
@@ -658,6 +651,19 @@ window.dataLayer = window.dataLayer || [];
             sortGallery(sortSelect.value);
         }
 
+        function flushPendingPhotoGalleryRefresh() {
+            if (!photoGalleryRefreshPending || photoBatchBusy || photoQueueRunning) return;
+            photoGalleryRefreshPending = false;
+            void loadPhotos().catch(error => {
+                console.error("Could not refresh photos after background uploads:", error);
+            });
+        }
+
+        function requestPhotoGalleryRefresh() {
+            photoGalleryRefreshPending = true;
+            flushPendingPhotoGalleryRefresh();
+        }
+
         const imageObserver = "IntersectionObserver" in window
             ? new IntersectionObserver((entries, observer) => {
                 entries.forEach(entry => {
@@ -743,6 +749,64 @@ window.dataLayer = window.dataLayer || [];
             return Array.from(groups.values(), group => [group.title, group.items]);
         }
 
+        function closeMediaGroupMenus(except = null) {
+            document.querySelectorAll(".media-group.menu-open").forEach(group => {
+                if (group === except) return;
+                group.classList.remove("menu-open");
+                const trigger = group.querySelector(".media-group-actions-trigger");
+                const menu = group.querySelector(".media-group-actions-menu");
+                trigger?.setAttribute("aria-expanded", "false");
+                if (menu) menu.hidden = true;
+            });
+        }
+
+        document.addEventListener("click", event => {
+            if (!event.target.closest(".media-group-actions")) closeMediaGroupMenus();
+        });
+        document.addEventListener("keydown", event => {
+            if (event.key !== "Escape") return;
+            const openGroup = document.querySelector(".media-group.menu-open");
+            if (!openGroup) return;
+            event.preventDefault();
+            const trigger = openGroup.querySelector(".media-group-actions-trigger");
+            closeMediaGroupMenus();
+            trigger?.focus();
+        });
+
+        async function renameMediaGroup(oldTitle) {
+            if (!managerSessionToken) {
+                showMessage("A manager sign-in is required to rename a gallery group.", "error");
+                return;
+            }
+            const enteredTitle = window.prompt("Rename this entire group:", oldTitle);
+            if (enteredTitle === null) return;
+            const newTitle = enteredTitle.trim();
+            if (!newTitle || newTitle.length > 255) {
+                showMessage("Enter a group name between 1 and 255 characters.", "error");
+                return;
+            }
+            if (newTitle === oldTitle) return;
+
+            try {
+                const response = await fetch("/.netlify/functions/gallery-group-rename", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ oldTitle, newTitle, sessionToken: managerSessionToken })
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(result.error || `Group rename failed (${response.status}).`);
+                const matchesGroup = item => normalizeGroupTitle(item.group_title) === normalizeGroupTitle(oldTitle);
+                galleryItems = galleryItems.map(item => matchesGroup(item) ? { ...item, group_title: newTitle } : item);
+                videoItems = videoItems.map(item => matchesGroup(item) ? { ...item, group_title: newTitle } : item);
+                sortGallery(sortSelect.value);
+                if (videosLoaded) renderVideos(videoItems);
+                showMessage(`Renamed “${oldTitle}” to “${newTitle}” across ${result.photos || 0} photos and ${result.videos || 0} videos.`, "success");
+            } catch (error) {
+                console.error("Could not rename gallery group:", error);
+                showMessage(`Could not rename this group: ${error.message}`, "error");
+            }
+        }
+
         function createMediaGroup(title, countLabel, mediaType) {
             const group = document.createElement("details");
             group.className = `media-group ${mediaType}-group`;
@@ -756,23 +820,55 @@ window.dataLayer = window.dataLayer || [];
             count.className = "media-group-count";
             count.textContent = countLabel;
             summary.append(name, count);
-            if (mediaType === "photo") {
-                const addButton = document.createElement("button");
-                addButton.type = "button";
-                addButton.className = "media-group-add";
-                addButton.textContent = "+";
-                addButton.title = "Add photos to this group";
-                addButton.setAttribute("aria-label", "Add photos to this group");
-                addButton.addEventListener("click", event => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    if (photoBatchBusy || photoQueueRunning) return;
-                    pendingPhotoGroupTitle = title;
-                    input.accept = "image/*";
-                    input.click();
-                });
-                summary.appendChild(addButton);
-            }
+            const actions = document.createElement("div");
+            actions.className = "media-group-actions";
+            const menuButton = document.createElement("button");
+            menuButton.type = "button";
+            menuButton.className = "media-group-actions-trigger";
+            menuButton.textContent = "⋮";
+            menuButton.title = "Group actions";
+            menuButton.setAttribute("aria-label", "Group actions");
+            menuButton.setAttribute("aria-haspopup", "menu");
+            menuButton.setAttribute("aria-expanded", "false");
+            const menu = document.createElement("div");
+            menu.className = "media-group-actions-menu";
+            menu.setAttribute("role", "menu");
+            menu.hidden = true;
+            const addImages = document.createElement("button");
+            addImages.type = "button";
+            addImages.setAttribute("role", "menuitem");
+            addImages.textContent = "Add images";
+            const rename = document.createElement("button");
+            rename.type = "button";
+            rename.setAttribute("role", "menuitem");
+            rename.textContent = "Rename";
+            menu.append(addImages, rename);
+            actions.append(menuButton, menu);
+            menuButton.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                const willOpen = menu.hidden;
+                closeMediaGroupMenus(group);
+                menu.hidden = !willOpen;
+                menuButton.setAttribute("aria-expanded", String(willOpen));
+                group.classList.toggle("menu-open", willOpen);
+            });
+            addImages.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                closeMediaGroupMenus();
+                if (photoBatchBusy || photoQueueRunning) return;
+                pendingPhotoGroupTitle = title;
+                input.accept = "image/*";
+                input.click();
+            });
+            rename.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                closeMediaGroupMenus();
+                void renameMediaGroup(title);
+            });
+            summary.append(actions);
 
             const content = document.createElement("div");
             content.className = "media-group-items";
@@ -1477,27 +1573,147 @@ window.dataLayer = window.dataLayer || [];
             });
         }
 
-        async function getPhotoQueueBatch(limit = 2) {
+        async function getPhotoQueueBatch() {
             let items = [];
             await photoQueueTransaction("readonly", store => {
                 const request = store.openCursor();
                 request.onsuccess = () => {
                     const cursor = request.result;
-                    if (!cursor || items.length >= limit) return;
-                    items.push(cursor.value);
-                    if (items.length < limit) cursor.continue();
+                    if (!cursor) return;
+                    if (cursor.value.status !== "failed") {
+                        items.push({
+                            id: cursor.value.id,
+                            fileName: cursor.value.fileName,
+                            createdAt: cursor.value.createdAt
+                        });
+                    }
+                    cursor.continue();
                 };
             });
             return items.sort((a, b) => a.createdAt - b.createdAt);
         }
 
+        function getPhotoUploadConcurrency() {
+            const deviceMemory = Number(navigator.deviceMemory) || 0;
+            const mobileViewport = Boolean(window.matchMedia?.("(max-width: 768px)")?.matches);
+            const touchDevice = Number(navigator.maxTouchPoints) > 0;
+            if (mobileViewport || touchDevice || (deviceMemory > 0 && deviceMemory <= 2)) return 4;
+            return 5;
+        }
+
+        function schedulePhotoProgressHide(delay = 1800) {
+            window.setTimeout(() => {
+                if (!photoBatchBusy && !photoUploadActive && !photoQueueRunning && failedPhotoQueueCount === 0) videoUploadStatus.hidden = true;
+            }, delay);
+        }
+
         async function getPhotoQueueCount() {
             let count = 0;
             await photoQueueTransaction("readonly", store => {
-                const request = store.count();
-                request.onsuccess = () => { count = request.result || 0; };
+                const request = store.openCursor();
+                request.onsuccess = () => {
+                    const cursor = request.result;
+                    if (!cursor) return;
+                    if (cursor.value.status !== "failed") count++;
+                    cursor.continue();
+                };
             });
             return count;
+        }
+
+        async function getFailedPhotoQueueIds(limit = 50) {
+            const ids = [];
+            await photoQueueTransaction("readonly", store => {
+                const request = store.openCursor();
+                request.onsuccess = () => {
+                    const cursor = request.result;
+                    if (!cursor || ids.length >= limit) return;
+                    if (cursor.value.status === "failed") ids.push(cursor.value.id);
+                    if (ids.length < limit) cursor.continue();
+                };
+            });
+            return ids;
+        }
+
+        async function getFailedPhotoQueueCount() {
+            let count = 0;
+            await photoQueueTransaction("readonly", store => {
+                const request = store.openCursor();
+                request.onsuccess = () => {
+                    const cursor = request.result;
+                    if (!cursor) return;
+                    if (cursor.value.status === "failed") count++;
+                    cursor.continue();
+                };
+            });
+            return count;
+        }
+
+        async function updatePhotoQueueActions() {
+            if (!photoQueueActions) return 0;
+            const failedCount = await getFailedPhotoQueueCount();
+            failedPhotoQueueCount = failedCount;
+            photoQueueActions.hidden = failedCount === 0;
+            if (failedCount) {
+                videoUploadStatus.hidden = false;
+                videoProgressText.textContent = `${failedCount} photo${failedCount === 1 ? "" : "s"} failed permanently. Retry after fixing the policy or validation issue, or clear them.`;
+            }
+            return failedCount;
+        }
+
+        if (retryFailedPhotosButton) {
+            retryFailedPhotosButton.addEventListener("click", async () => {
+                retryFailedPhotosButton.disabled = true;
+                clearFailedPhotosButton.disabled = true;
+                try {
+                    const retried = await retryFailedPhotoQueueItems();
+                    await updatePhotoQueueActions();
+                    if (retried) {
+                        videoProgress.value = 0;
+                        videoProgressText.textContent = `Retrying ${retried} failed photo${retried === 1 ? "" : "s"}…`;
+                        await processPhotoQueue(true);
+                    }
+                } catch (error) {
+                    console.error("Could not retry failed photo uploads:", error);
+                    showMessage(`Could not retry failed photo uploads: ${error.message}`, "error");
+                } finally {
+                    retryFailedPhotosButton.disabled = false;
+                    clearFailedPhotosButton.disabled = false;
+                    const failedCount = await updatePhotoQueueActions().catch(error => {
+                        console.error("Could not refresh failed photo actions:", error);
+                        return failedPhotoQueueCount;
+                    });
+                    if (!failedCount) schedulePhotoProgressHide();
+                }
+            });
+        }
+
+        if (clearFailedPhotosButton) {
+            clearFailedPhotosButton.addEventListener("click", async () => {
+                retryFailedPhotosButton.disabled = true;
+                clearFailedPhotosButton.disabled = true;
+                let cleared = 0;
+                try {
+                    while (true) {
+                        const ids = await getFailedPhotoQueueIds(50);
+                        if (!ids.length) break;
+                        await deletePhotoQueueItems(ids);
+                        cleared += ids.length;
+                        await new Promise(resolve => window.setTimeout(resolve, 0));
+                    }
+                    const failedCount = await updatePhotoQueueActions();
+                    if (!failedCount) {
+                        videoProgressText.textContent = `${cleared} failed photo upload${cleared === 1 ? "" : "s"} cleared.`;
+                        schedulePhotoProgressHide();
+                    }
+                } catch (error) {
+                    console.error("Could not clear failed photo uploads:", error);
+                    showMessage(`Could not clear failed photo uploads: ${error.message}`, "error");
+                } finally {
+                    retryFailedPhotosButton.disabled = false;
+                    clearFailedPhotosButton.disabled = false;
+                }
+            });
         }
 
         async function findQueuedPhotoGroupTitle(title) {
@@ -1508,7 +1724,7 @@ window.dataLayer = window.dataLayer || [];
                 request.onsuccess = () => {
                     const cursor = request.result;
                     if (!cursor) return;
-                    if (normalizeGroupTitle(cursor.value.groupTitle) === target) {
+                    if (cursor.value.status !== "failed" && normalizeGroupTitle(cursor.value.groupTitle) === target) {
                         match = cursor.value.groupTitle || "";
                         return;
                     }
@@ -1544,6 +1760,54 @@ window.dataLayer = window.dataLayer || [];
 
         async function deletePhotoQueueItem(id) {
             await photoQueueTransaction("readwrite", store => store.delete(id));
+        }
+
+        async function deletePhotoQueueItems(ids) {
+            await photoQueueTransaction("readwrite", store => ids.forEach(id => store.delete(id)));
+        }
+
+        async function retryFailedPhotoQueueItems() {
+            let retried = 0;
+            while (true) {
+                const ids = await getFailedPhotoQueueIds(50);
+                if (!ids.length) break;
+                await photoQueueTransaction("readwrite", store => {
+                    ids.forEach(id => {
+                        const request = store.get(id);
+                        request.onsuccess = () => {
+                            const item = request.result;
+                            if (!item || item.status !== "failed") return;
+                            delete item.status;
+                            delete item.failedAt;
+                            delete item.failureReason;
+                            delete item.failureStatus;
+                            item.leaseUntil = 0;
+                            delete item.leaseToken;
+                            store.put(item);
+                            retried++;
+                        };
+                    });
+                });
+                if (ids.length < 50) break;
+            }
+            return retried;
+        }
+
+        async function markPhotoQueueItemFailed(id, leaseToken, error) {
+            await photoQueueTransaction("readwrite", store => {
+                const request = store.get(id);
+                request.onsuccess = () => {
+                    const item = request.result;
+                    if (!item || item.leaseToken !== leaseToken) return;
+                    item.status = "failed";
+                    item.failedAt = Date.now();
+                    item.failureReason = String(error?.message || error || "Upload rejected.").slice(0, 500);
+                    item.failureStatus = Number(error?.status || error?.statusCode) || null;
+                    item.leaseUntil = 0;
+                    delete item.leaseToken;
+                    store.put(item);
+                };
+            });
         }
 
         async function claimPhotoQueueItem(id) {
@@ -1600,7 +1864,9 @@ window.dataLayer = window.dataLayer || [];
                         const result = JSON.parse(request.responseText);
                         message = result.message || result.error || "";
                     } catch { /* Use the HTTP status when the server response is not JSON. */ }
-                    reject(new Error(message || `Photo storage upload failed (${request.status}).`));
+                    const error = new Error(message || `Photo storage upload failed (${request.status}).`);
+                    error.status = request.status;
+                    reject(error);
                 });
                 request.addEventListener("error", () => reject(new Error("Photo upload failed. Check your connection and try again.")));
                 request.addEventListener("abort", () => reject(new Error("Photo upload was cancelled.")));
@@ -1654,18 +1920,45 @@ window.dataLayer = window.dataLayer || [];
             }
         }
 
+        async function normalizeQueuedPhotoItem(item) {
+            if (item.fileType === "image/gif" || item.fileType === "image/svg+xml") return item;
+            const alreadyJpeg = item.fileType === "image/jpeg" && item.file?.type === "image/jpeg" && /\.jpg$/i.test(item.fileName || "");
+            if (alreadyJpeg) return item;
+
+            const sourceFile = item.file instanceof File
+                ? item.file
+                : new File([item.file], item.fileName || "photo", { type: item.fileType || "application/octet-stream" });
+            const file = await optimizePhoto(sourceFile);
+            const thumbnail = await createThumbnail(file);
+            const normalized = {
+                ...item,
+                file,
+                thumbnail,
+                fileName: file.name,
+                fileSize: file.size,
+                fileType: file.type,
+                fileHash: await sha256File(file),
+                storagePath: createStoragePath(file),
+                thumbnailPath: ""
+            };
+            normalized.thumbnailPath = getThumbnailPath(normalized.storagePath);
+            await savePhotoQueueItem(normalized);
+            return normalized;
+        }
+
         async function uploadQueuedPhoto(item, onProgress) {
             const existing = await findExistingByHash(item.fileHash);
             if (existing) return { duplicate: true };
+            item = await normalizeQueuedPhotoItem(item);
 
             const totalBytes = item.file.size + item.thumbnail.size;
             await uploadPhotoObject(item.storagePath, item.file, item.fileType, "3600", loaded => {
-                onProgress(Math.round((loaded / totalBytes) * 100));
+                onProgress(loaded / totalBytes);
             });
             await uploadPhotoObject(item.thumbnailPath, item.thumbnail, "image/webp", "31536000", loaded => {
-                onProgress(Math.round(((item.file.size + loaded) / totalBytes) * 100));
+                onProgress((item.file.size + loaded) / totalBytes);
             });
-            onProgress(100);
+            onProgress(1);
 
             const { data: record, error } = await supabaseClient
                 .from("photos")
@@ -1685,7 +1978,10 @@ window.dataLayer = window.dataLayer || [];
                     const winner = await findExistingByHash(item.fileHash);
                     if (winner) return { duplicate: true };
                 }
-                throw new Error(`Database save failed for ${item.fileName}: ${error.message}`);
+                const uploadError = new Error(`Database save failed for ${item.fileName}: ${error.message}`);
+                uploadError.status = Number(error.status || error.statusCode) || undefined;
+                uploadError.code = error.code;
+                throw uploadError;
             }
             return {
                 duplicate: false,
@@ -1696,6 +1992,12 @@ window.dataLayer = window.dataLayer || [];
             };
         }
 
+        function isPermanentPhotoUploadError(error) {
+            const status = Number(error?.status || error?.statusCode);
+            return status === 400 || status === 403 ||
+                /row-level security policy|violates row level security|permission denied|invalid (?:mime|content[- ]type|file|path|filename)|unsupported (?:mime|content[- ]type)/i.test(String(error?.message || error));
+        }
+
         async function processPhotoQueue(announce = false) {
             if (photoQueueRunning) return { uploaded: 0, duplicates: 0, failures: [] };
             if (!navigator.onLine) {
@@ -1703,7 +2005,7 @@ window.dataLayer = window.dataLayer || [];
                 if (announce && queuedCount) showMessage(`${queuedCount} photo${queuedCount === 1 ? "" : "s"} queued until you reconnect.`, "error");
                 return { uploaded: 0, duplicates: 0, failures: [] };
             }
-            const queue = await getPhotoQueueBatch(2);
+            const queue = await getPhotoQueueBatch();
             if (!queue.length) return { uploaded: 0, duplicates: 0, failures: [] };
             photoQueueRunning = true;
             photoUploadActive = true;
@@ -1711,18 +2013,55 @@ window.dataLayer = window.dataLayer || [];
             videoUploadStatus.hidden = false;
             let uploaded = 0;
             let duplicates = 0;
+            let completed = 0;
+            let permanentlyFailed = 0;
             const failures = [];
+            const progressByPhoto = new Float64Array(queue.length);
+            const completedPhotos = new Uint8Array(queue.length);
+            const workerCount = Math.min(getPhotoUploadConcurrency(), queue.length);
+            let totalPhotoProgress = 0;
+            let nextOffset = 0;
 
-            try {
-                for (let offset = 0; offset < queue.length; offset++) {
-                    if (!navigator.onLine) break;
-                    const claimed = await claimPhotoQueueItem(queue[offset].id);
-                    if (!claimed) continue;
+            videoProgress.value = 0;
+            videoProgressText.textContent = `Uploading photos: 0 / ${queue.length} complete (0%)`;
+
+            function renderBatchProgress() {
+                const rawPercent = Math.floor((totalPhotoProgress / queue.length) * 100);
+                const percent = completed === queue.length ? 100 : Math.min(99, rawPercent);
+                videoProgress.value = Math.max(videoProgress.value, percent);
+                videoProgressText.textContent = `Uploading photos: ${completed} / ${queue.length} complete (${videoProgress.value}%)`;
+            }
+
+            function updateBatchProgress(offset, fraction) {
+                const previousProgress = progressByPhoto[offset];
+                const nextProgress = Math.max(previousProgress, Math.min(1, Math.max(0, fraction)));
+                if (nextProgress === progressByPhoto[offset]) return;
+                progressByPhoto[offset] = nextProgress;
+                totalPhotoProgress += nextProgress - previousProgress;
+                renderBatchProgress();
+            }
+
+            function markPhotoComplete(offset) {
+                if (completedPhotos[offset]) return;
+                completedPhotos[offset] = 1;
+                totalPhotoProgress += 1 - progressByPhoto[offset];
+                progressByPhoto[offset] = 1;
+                completed++;
+                renderBatchProgress();
+            }
+
+            async function uploadWorker() {
+                while (true) {
+                    const offset = nextOffset++;
+                    if (offset >= queue.length || !navigator.onLine) return;
+                    let claimed;
                     try {
-                        const result = await uploadQueuedPhoto(claimed, percent => {
-                            videoProgress.value = percent;
-                            videoProgressText.textContent = `Uploading ${offset + 1}/${queue.length}: ${claimed.fileName} (${percent}%)`;
-                        });
+                        claimed = await claimPhotoQueueItem(queue[offset].id);
+                        if (!claimed) {
+                            markPhotoComplete(offset);
+                            continue;
+                        }
+                        const result = await uploadQueuedPhoto(claimed, fraction => updateBatchProgress(offset, fraction));
                         await deletePhotoQueueItem(claimed.id);
                         if (result.duplicate) {
                             duplicates++;
@@ -1730,24 +2069,44 @@ window.dataLayer = window.dataLayer || [];
                             galleryItems.unshift(result);
                             uploaded++;
                         }
+                        markPhotoComplete(offset);
                     } catch (error) {
-                        console.error(`Photo upload failed for ${claimed.fileName}:`, error);
-                        failures.push(`${claimed.fileName}: ${error.message}`);
-                        await releasePhotoQueueItem(claimed.id, claimed.leaseToken);
+                        const fileName = claimed?.fileName || queue[offset].fileName || "Photo";
+                        console.error(`Photo upload failed for ${fileName}:`, error);
+                        failures.push(`${fileName}: ${error.message}`);
+                        if (claimed) {
+                            const permanent = isPermanentPhotoUploadError(error);
+                            const settle = permanent
+                                ? markPhotoQueueItemFailed(claimed.id, claimed.leaseToken, error)
+                                : releasePhotoQueueItem(claimed.id, claimed.leaseToken);
+                            try {
+                                await settle;
+                                if (permanent) permanentlyFailed++;
+                            } catch (releaseError) {
+                                console.error(`Could not release the upload lease for ${fileName}:`, releaseError);
+                            }
+                        }
+                        markPhotoComplete(offset);
                     }
                 }
+            }
+
+            try {
+                await Promise.all(Array.from({ length: workerCount }, () => uploadWorker()));
             } finally {
                 photoUploadActive = false;
                 photoQueueRunning = false;
                 await setPhotoUploadWakeLock(false);
-                videoUploadStatus.hidden = true;
             }
 
-            if (uploaded) sortGallery(sortSelect.value);
-            if (failures.length) registerPhotoUploadSync();
+            if (photoGalleryRefreshPending) flushPendingPhotoGalleryRefresh();
+            else if (uploaded) sortGallery(sortSelect.value);
+                if (failures.length) registerPhotoUploadSync();
+            let failedQueueCount = 0;
             try {
                 const remainingCount = await getPhotoQueueCount();
                 if (remainingCount) schedulePhotoQueueRetry();
+                failedQueueCount = await updatePhotoQueueActions();
             } catch (error) {
                 console.error("Could not check for remaining photo uploads:", error);
             }
@@ -1755,9 +2114,12 @@ window.dataLayer = window.dataLayer || [];
                 const summary = [];
                 if (uploaded) summary.push(`${uploaded} photo${uploaded === 1 ? "" : "s"} uploaded`);
                 if (duplicates) summary.push(`${duplicates} duplicate${duplicates === 1 ? "" : "s"} skipped`);
-                if (failures.length) summary.push(`${failures.length} photo${failures.length === 1 ? "" : "s"} still queued`);
+                const queuedFailures = failures.length - permanentlyFailed;
+                if (queuedFailures) summary.push(`${queuedFailures} photo${queuedFailures === 1 ? "" : "s"} still queued`);
+                if (failedQueueCount) summary.push(`${failedQueueCount} permanently failed; use Retry or Clear failed`);
                 showMessage(summary.join("; ") + (failures.length ? `: ${failures.join(" | ")}` : "."), failures.length ? "error" : "success");
             }
+            if (!photoBatchBusy && failedQueueCount === 0) schedulePhotoProgressHide();
             return { uploaded, duplicates, failures };
         }
 
@@ -1831,12 +2193,13 @@ window.dataLayer = window.dataLayer || [];
                 if (photoFiles.length) {
                     photoUploadActive = true;
                     await setPhotoUploadWakeLock(true);
+                    videoUploadStatus.hidden = false;
+                    videoProgress.value = 0;
+                    videoProgressText.textContent = `Preparing photos: 0 / ${photoFiles.length}`;
                 }
                 for (const [index, { file }] of photoFiles.entries()) {
                     try {
-                        videoUploadStatus.hidden = false;
-                        videoProgress.value = 0;
-                        videoProgressText.textContent = `Preparing ${index + 1}/${photoFiles.length}: ${file.name}`;
+                        videoProgressText.textContent = `Preparing photos: ${index + 1} / ${photoFiles.length} (${file.name})`;
                         const displayTitle = !addToGroupTitle && selectedFiles.length === 1 ? selectedTitle : "";
                         await preparePhotoQueueItem(normalizeUploadFile(file, "image"), displayTitle, selectedTitle);
                     } catch (error) {
@@ -1897,10 +2260,10 @@ window.dataLayer = window.dataLayer || [];
                 uploadTitleInput.value = "";
                 uploadTitleInput.setCustomValidity("");
                 uploadTitleInput.classList.remove("invalid");
-                videoUploadStatus.hidden = true;
                 photoBatchBusy = false;
                 photoUploadActive = false;
                 await setPhotoUploadWakeLock(false);
+                flushPendingPhotoGalleryRefresh();
             }
 
             const summary = [];
@@ -1921,6 +2284,7 @@ window.dataLayer = window.dataLayer || [];
             } else {
                 showMessage(summary.length ? `${summary.join("; ")}.` : "Nothing uploaded.", "success");
             }
+            schedulePhotoProgressHide();
         });
 
         function getViewerItems() {
@@ -2099,7 +2463,10 @@ window.dataLayer = window.dataLayer || [];
         });
         if ("serviceWorker" in navigator) {
             navigator.serviceWorker.addEventListener("message", event => {
-                if (event.data?.type === "dtm-photo-upload-complete") void loadPhotos();
+                if (event.data?.type === "dtm-photo-upload-complete") requestPhotoGalleryRefresh();
+                if (["dtm-photo-upload-complete", "dtm-photo-upload-queue-updated"].includes(event.data?.type)) {
+                    void updatePhotoQueueActions().catch(error => console.warn("Could not refresh the photo queue status:", error));
+                }
             });
         }
 
@@ -2109,6 +2476,7 @@ window.dataLayer = window.dataLayer || [];
         });
 
         loadUserStatus();
+        void updatePhotoQueueActions().catch(error => console.warn("Could not read failed photo uploads:", error));
         void loadPhotos().then(() => processPhotoQueue(true)).catch(error => {
             console.error("Could not restore pending photo uploads:", error);
             showMessage(`Could not restore pending photo uploads: ${error.message}`, "error");

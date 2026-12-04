@@ -27,8 +27,8 @@ test('spotlight controls are created only for a joined Umukomite spotlighting a 
   assert.match(html, /joinedAsUmukomite = requestedRole === 'umukomite'/);
   assert.match(html, /if \(!joinedAsUmukomite \|\| !getManagerSessionToken\(\) \|\| !isInRoom \|\| !room \|\| !featuredIdentity \|\| featuredIdentity === room\.localParticipant\.identity\) return;/);
   assert.match(html, /const participant = room\.remoteParticipants\.get\(featuredIdentity\)/);
-  assert.match(html, /addAction\('Mute Mic', 'mute_mic'\)/);
-  assert.match(html, /addAction\('Camera Off', 'mute_camera'\)/);
+  assert.match(html, /addAction\('🎙️❌', 'mute_mic'\)/);
+  assert.match(html, /addAction\('📹❌', 'mute_camera'\)/);
   assert.match(html, /addAction\('Remove', 'remove', !canSpotlightRemoveParticipant\(participant\)\)/);
   assert.match(html, /window\.confirm\(`Remove \$\{displayName\} from the live meeting\?`\)/);
   assert.match(html, /JSON\.stringify\(\{ action, identity: participant\.identity, sessionToken: managerSessionToken \}\)/);

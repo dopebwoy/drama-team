@@ -321,13 +321,16 @@
         }
 
         .media-group {
+            position: relative;
             grid-column: 1 / -1;
             min-width: 0;
-            overflow: hidden;
+            overflow: visible;
             border: 1px solid var(--border);
             border-radius: 10px;
             background: #111820;
         }
+
+        .media-group.menu-open { z-index: 20; }
 
         .media-group-summary {
             display: flex;
@@ -344,37 +347,77 @@
         .media-group-summary::marker { content: ""; }
         .media-group-summary::after {
             content: "+";
-            margin-left: auto;
+            margin-left: 0;
             color: #b7e7c8;
             font-size: 20px;
         }
 
         .media-group[open] > .media-group-summary::after { content: "-"; }
 
-        .media-group-add {
+        .media-group-actions {
+            position: relative;
+            display: flex;
+            flex: 0 0 auto;
+            margin-left: auto;
+        }
+
+        .media-group-actions-trigger {
             display: grid;
             place-items: center;
-            flex: 0 0 28px;
-            width: 28px;
-            height: 28px;
-            margin-left: auto;
+            flex: 0 0 44px;
+            width: 44px;
+            height: 44px;
             padding: 0;
-            border: 0;
-            border-radius: 7px;
-            background: transparent;
-            color: #b7e7c8;
-            font: 400 20px/1 system-ui, sans-serif;
+            border: 1px solid #3c4a56;
+            border-radius: 9px;
+            background: #1b2731;
+            color: #ecf4f0;
+            font: 700 25px/1 system-ui, sans-serif;
             cursor: pointer;
         }
 
-        .media-group-add:hover,
-        .media-group-add:focus-visible {
-            background: #202a34;
+        .media-group-actions-trigger:hover,
+        .media-group-actions-trigger:focus-visible,
+        .media-group.menu-open .media-group-actions-trigger {
+            background: #263946;
+            border-color: #6fa98b;
         }
 
-        .media-group-add:focus-visible { outline: 2px solid var(--accent); }
+        .media-group-actions-trigger:focus-visible { outline: 2px solid var(--accent); }
 
-        .photo-group .media-group-summary::after { margin-left: 0; }
+        .media-group-actions-menu {
+            position: absolute;
+            top: calc(100% + 6px);
+            right: 0;
+            z-index: 30;
+            display: grid;
+            gap: 4px;
+            width: min(190px, calc(100vw - 32px));
+            padding: 6px;
+            border: 1px solid #3c4a56;
+            border-radius: 10px;
+            background: #101820;
+            box-shadow: 0 8px 20px rgba(0, 0, 0, .35);
+        }
+
+        .media-group-actions-menu[hidden] { display: none; }
+
+        .media-group-actions-menu button {
+            min-height: 44px;
+            padding: 9px 12px;
+            border: 0;
+            border-radius: 7px;
+            background: transparent;
+            color: var(--text);
+            text-align: left;
+            font: 600 14px/1.2 system-ui, sans-serif;
+            cursor: pointer;
+        }
+
+        .media-group-actions-menu button:hover,
+        .media-group-actions-menu button:focus-visible { background: #202a34; }
+
+        .media-group-actions-menu button:focus-visible { outline: 2px solid var(--accent); }
 
         .media-group-count {
             color: var(--muted);
@@ -543,16 +586,46 @@
         #thumbnailBackfillStatus { color: var(--muted); font-size: 12px; }
 
         #videoUploadStatus {
+            flex-wrap: wrap;
+            width: min(100%, 480px);
+            max-width: 100%;
             gap: 8px;
             min-width: min(320px, 100%);
         }
 
-        #videoProgress { width: 120px; accent-color: var(--accent); }
+        #videoProgress { flex: 0 1 120px; width: min(120px, 32vw); min-width: 80px; accent-color: var(--accent); }
 
         #videoProgressText {
+            flex: 1 1 160px;
+            min-width: 0;
             color: var(--muted);
             font-size: 12px;
+            overflow-wrap: anywhere;
         }
+
+        .photo-queue-actions {
+            display: flex;
+            flex: 1 1 100%;
+            justify-content: flex-end;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .photo-queue-actions[hidden] { display: none; }
+
+        .photo-queue-actions button {
+            min-height: 40px;
+            padding: 8px 12px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: #1b2731;
+            color: var(--text);
+            font: 600 12px/1.2 system-ui, sans-serif;
+            cursor: pointer;
+        }
+
+        .photo-queue-actions button:hover,
+        .photo-queue-actions button:focus-visible { border-color: var(--accent); }
 
         .modal {
             position: fixed;
@@ -679,6 +752,10 @@
             #media-tabs { gap: 4px; }
             #media-tabs .input-button { padding: 6px; }
             #uploadControl { gap: 4px; }
+            #videoUploadStatus { width: 100%; min-width: 0; gap: 6px; }
+            .photo-queue-actions { justify-content: flex-start; }
+            .photo-queue-actions button { flex: 1 1 auto; }
+            #videoProgress { flex-basis: min(100px, 28vw); width: min(100px, 28vw); min-width: 72px; }
             .meeting-tool { align-items: stretch; width: 100%; }
             .meeting-tool #start-meeting-button { align-self: flex-start; text-align: center; }
             .meeting-schedule-notice { width: 100%; }

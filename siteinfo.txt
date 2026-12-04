@@ -19,7 +19,7 @@ When working on this project, treat the current source code and configuration as
 CURRENT PROJECT OVERVIEW
 
 Last refreshed: 2026-12-03
-Scope: source and configuration inventory reviewed in the local workspace. No tests, build, live deployment, or external service checks were run during this refresh.
+Scope: source and configuration inventory reviewed in the local workspace; meeting active-speaker, hand-raise, and reaction behavior was updated and covered by targeted tests. No full build, live deployment, or external service checks were run.
 
 PROJECT PURPOSE AND TECHNOLOGY
 
@@ -35,7 +35,7 @@ MAIN WEBSITE PAGES
 - contact.html: public contact form.
 - contributions.html: active fundraising event, MTN MoMo contribution instructions, payment claims, comments, and payment status.
 - login.html: member and Umukomite login flows, device registration, and push notification settings.
-- meeting.html: LiveKit room with camera, microphone, screen sharing, participant controls, and live chat.
+- meeting.html: LiveKit room with camera, microphone, screen sharing, participant controls, live chat, active-speaker notices and speaking tile highlights, LiveKit data-channel hand raising and reactions, and host hand-lowering controls.
 - umukomite.html: manager dashboard for gallery media, contributions and payments, meeting scheduling and moderation, and device/member administration.
 - manager.html: authorized manager inbox for contact messages.
 - terms.html and terms.txt: terms of use in HTML and plain text.
@@ -127,7 +127,8 @@ Node tests are in test/: app-download.test.js, contact-messages.test.js, contrib
 
 CURRENT CHECKUP NOTES
 
-- This refresh was based on local source and configuration inspection; tests and build checks were not run.
+- 2026-12-03: Added active-speaker notices and tile highlights, LiveKit data-channel hand raising, host hand lowering, and live emoji reactions to meeting.html. Verified with `node --test test/meeting-media.test.js test/page-inline-scripts.test.js` (19 tests passed). The change was checked locally; live LiveKit behavior was not verified.
+- The project-context inventory refresh was based on local source and configuration inspection; tests and build checks were not run during that inventory refresh.
 - Live Netlify deployment health and credentials/configuration for Supabase, B2, LiveKit, and push services were not verified.
 - Android App Links metadata remains an empty placeholder in .well-known/assetlinks.json.
-- No application source code was changed as part of this refresh; this file is the project-context document to keep current during future requested scans.
+- No application source code was changed as part of the project-context inventory refresh; meeting.html was updated later as recorded above.

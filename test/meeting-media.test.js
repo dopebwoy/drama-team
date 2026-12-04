@@ -50,6 +50,68 @@ test('meeting control state follows local publication mute state and announces m
   assert.match(html, /localMediaMutationInProgress\.has\(kind\)/);
 });
 
+test('meeting active speakers update the activity notice and highlight their tiles', async () => {
+  const html = await readFile(path.join(projectRoot, 'meeting.html'), 'utf8');
+  assert.match(html, /RoomEvent\.ActiveSpeakersChanged, speakers => setActiveSpeakers\(speakers, activeRoom\)/);
+  assert.match(html, /tile\.classList\.toggle\('is-speaking', activeSpeakerIdentities\.has\(identity\)\)/);
+  assert.match(html, /names\.length === 1 \? `\$\{names\[0\]\} is speaking\.` : `\$\{names\.join\(', '\)\} are speaking\.`/);
+  assert.match(html, /active-speaker-notice\.is-visible/);
+  assert.match(html, /activeSpeakerNotice\.classList\.add\('is-hiding'\)/);
+  assert.match(html, /querySelectorAll\('\.meeting-message:not\(\.active-speaker-notice\)'\)/);
+});
+
+test('raise hand broadcasts over LiveKit data and only hosts can lower another participant', async () => {
+  const html = await readFile(path.join(projectRoot, 'meeting.html'), 'utf8');
+  assert.match(html, /id="handButton"[^>]*aria-pressed="false"/);
+  assert.match(html, /RoomEvent\.DataReceived, \(payload, participant\) => handleMeetingData\(payload, participant, activeRoom\)/);
+  assert.match(html, /localParticipant\.publishData\(data, \{ reliable: true \}\)/);
+  assert.match(html, /type: isRaised \? 'hand-raise' : 'hand-lower'/);
+  assert.match(html, /payload\.identity !== sender\.identity && !isTrustedMeetingHost\(sender\)/);
+  assert.match(html, /raisedHandIdentities\.delete\(participant\.identity\)/);
+  assert.match(html, /className = 'raised-hand-badge'/);
+  assert.match(html, /showMeetingToast\(message\)/);
+});
+
+test('reaction picker broadcasts approved emojis with a cooldown and named floating animations', async () => {
+  const html = await readFile(path.join(projectRoot, 'meeting.html'), 'utf8');
+  for (const emoji of ['❤️', '👏', '👍', '😂', '🙌', '🔥']) assert.ok(html.includes(`data-reaction="${emoji}"`));
+  assert.match(html, /type: 'reaction', identity: activeRoom\.localParticipant\.identity, emoji/);
+  assert.match(html, /Date\.now\(\) < reactionCooldownUntil/);
+  assert.match(html, /receivedAt - \(lastReactionReceivedAt\.get\(sender\.identity\) \|\| 0\) < reactionCooldownMs/);
+  assert.match(html, /className = 'floating-reaction-name'/);
+  assert.match(html, /@keyframes floating-reaction-rise/);
+});
+
+test('meeting pause controls are server-authorized inside the local tile and lock member media', async () => {
+  const html = await readFile(path.join(projectRoot, 'meeting.html'), 'utf8');
+  assert.match(html, /const tile = localIdentity \? tiles\.get\(localIdentity\) : null/);
+  assert.match(html, /if \(!controlStateKnown \|\| !canControlMeeting\) \{\s*button\?\.remove\(\);\s*return;/);
+  assert.match(html, /button\.className = 'meeting-pause-button'/);
+  assert.match(html, /tile\.append\(button\)/);
+  assert.match(html, /action: 'meeting-state'/);
+  assert.match(html, /action: 'set-meeting-paused', paused/);
+  assert.match(html, /Meeting Paused by Host/);
+  assert.match(html, /Your microphone and camera will stay off until the host resumes the meeting/);
+  assert.match(html, /if \(meetingPaused && !canControlMeeting\) \{/);
+  assert.match(html, /await participant\.setMicrophoneEnabled\(false\)/);
+  assert.match(html, /await participant\.setCameraEnabled\(false\)/);
+  assert.match(html, /payload\.type === 'meeting-pause'\) return/);
+  assert.match(html, /addMeetingMessage\(paused \? `Meeting Paused by \$\{actor\}\.` : `Meeting resumed by \$\{actor\}\.`\)/);
+  assert.match(html, /RoomEvent\.RoomMetadataChanged/);
+  assert.match(html, /refreshMeetingControlState\(\)/);
+
+  const floatingMeeting = await readFile(path.join(projectRoot, 'meeting-float.js'), 'utf8');
+  assert.match(floatingMeeting, /dtm_active_meeting/);
+  assert.match(floatingMeeting, /meeting\.html/);
+});
+
+test('meeting controls use a compact three-column layout on phones while desktop sizing stays unchanged', async () => {
+  const html = await readFile(path.join(projectRoot, 'meeting.html'), 'utf8');
+  assert.match(html, /\.join-form,\.controls \{ display:flex; gap:10px/);
+  assert.match(html, /@media\(max-width:640px\) \{\s*#roomControls:not\(\[hidden\]\) \{ display:grid; grid-template-columns:repeat\(3,minmax\(0,1fr\)\); gap:6px/);
+  assert.match(html, /#roomControls > button, #roomControls \.reaction-picker-wrap > button \{ width:100%; min-height:42px; padding:6px 8px; border-radius:6px; font-size:12px/);
+});
+
 test('both meeting consoles show mic and camera status with remote moderation controls', async () => {
   const [developer, manager] = await Promise.all([
     readFile(path.join(projectRoot, 'dev-secret.html'), 'utf8'),

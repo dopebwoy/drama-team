@@ -51,6 +51,7 @@ beforeEach(() => {
       setting = null;
       return json(null, 204);
     }
+    if (url.searchParams.get('key') === 'eq.meeting_paused') return json([{ value: false }]);
     if (url.searchParams.get('key') === 'eq.scheduled_meeting') return json(setting ? [{ value: setting }] : []);
     throw new Error(`Unexpected site_settings request ${init.method || 'GET'} ${url}`);
   };

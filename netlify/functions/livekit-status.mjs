@@ -1,5 +1,6 @@
 import { RoomServiceClient } from 'livekit-server-sdk';
 import { config, db } from '../contributions-api.mjs';
+import { readMeetingPauseState } from '../meeting-pause.mjs';
 
 const SCHEDULE_KEY = 'scheduled_meeting';
 const EXTENSION_MS = 30 * 60 * 1000;
@@ -30,6 +31,7 @@ export default async function handler(request) {
     const participants = rooms.length ? await livekit.listParticipants(roomName) : [];
     const participantCount = participants.length;
     const active = participantCount > 0;
+    const meetingPause = await readMeetingPauseState();
     const cfg = config();
     const rows = await db(cfg, 'site_settings', `select=value&key=eq.${SCHEDULE_KEY}&limit=1`);
     const scheduleRow = rows?.[0] || null;
@@ -37,9 +39,9 @@ export default async function handler(request) {
     if (active) {
       if (scheduleRow) await clearSchedule(cfg);
       return json(
-        { active: true, ongoing: true, participantCount, scheduled: null },
+        { active: true, ongoing: true, participantCount, scheduled: null, meetingPaused: meetingPause.paused, pauseChangedBy: meetingPause.changedBy, pauseUpdatedAt: meetingPause.updatedAt },
         200,
-        'public, max-age=5, s-maxage=5, stale-while-revalidate=5'
+        'no-store'
       );
     }
 
@@ -70,9 +72,9 @@ export default async function handler(request) {
     }
 
     return json(
-      { active: false, ongoing: false, participantCount, scheduled: publicSchedule(scheduled) },
+      { active: false, ongoing: false, participantCount, scheduled: publicSchedule(scheduled), meetingPaused: meetingPause.paused, pauseChangedBy: meetingPause.changedBy, pauseUpdatedAt: meetingPause.updatedAt },
       200,
-      'public, max-age=5, s-maxage=5, stale-while-revalidate=5'
+      'no-store'
     );
   } catch (error) {
     console.error('Live meeting status lookup failed:', error.message);

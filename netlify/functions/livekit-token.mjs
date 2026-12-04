@@ -1,6 +1,7 @@
 import { AccessToken } from 'livekit-server-sdk';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { verifyManagerSession } from '../manager-session.mjs';
+import { readMeetingLeaderDevices, readMeetingPauseState } from '../meeting-pause.mjs';
 import { localCorsPreflight, withLocalCors } from '../local-dev.mjs';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
@@ -75,6 +76,18 @@ async function handleLivekitTokenRequest(request) {
     return json({ error: 'Manager sign-in has expired. Sign in again to join as Umukomite.' }, 401);
   }
 
+  let meetingPause;
+  try { meetingPause = await readMeetingPauseState(); }
+  catch { return json({ error: 'Could not check whether the live meeting is paused.' }, 503); }
+  if (meetingPause.paused && requestedRole !== 'umukomite') {
+    let meetingLeaderDevices;
+    try { meetingLeaderDevices = await readMeetingLeaderDevices(); }
+    catch { return json({ error: 'Could not check meeting leader access.' }, 503); }
+    if (!meetingLeaderDevices.includes(deviceId)) {
+      return json({ error: 'Meeting Paused by Host. Please wait until the host resumes the meeting.', meetingPaused: true }, 423);
+    }
+  }
+
   const name = requestedRole === 'umukomite'
     ? String(managerSession.name || '').trim().slice(0, 80)
     : typeof body?.name === 'string' ? body.name.trim().replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 80) : '';
@@ -97,11 +110,25 @@ async function handleLivekitTokenRequest(request) {
       canSubscribe: true
     });
     const token = await accessToken.toJwt();
-    return json({ token, serverUrl: config.serverUrl, roomName: config.roomName, role });
+    const meetingControlToken = createMeetingControlToken(identity, config.roomName, config.apiSecret);
+    return json({ token, meetingControlToken, serverUrl: config.serverUrl, roomName: config.roomName, role, meetingPaused: meetingPause.paused });
   } catch (error) {
     console.error('LiveKit token creation failed:', error);
     return json({ error: 'The server could not create a LiveKit room token. Check the server-side API credentials.' }, 500);
   }
+}
+
+function createMeetingControlToken(identity, roomName, apiSecret) {
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const claims = Buffer.from(JSON.stringify({
+    iss: 'dtm-meeting-control',
+    sub: identity,
+    room: roomName,
+    exp: Math.floor(Date.now() / 1000) + 4 * 60 * 60
+  })).toString('base64url');
+  const unsigned = `${header}.${claims}`;
+  const signature = createHmac('sha256', apiSecret).update(unsigned).digest('base64url');
+  return `${unsigned}.${signature}`;
 }
 
 export default async function handler(request) {

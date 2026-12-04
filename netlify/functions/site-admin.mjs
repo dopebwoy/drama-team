@@ -1,6 +1,7 @@
 import { config, db, json, manager, cleanString, verifyDeviceToken, enforceRequest, summarizeLedger, hashTreasurerPin, uploadTreasurerPhoto } from '../contributions-api.mjs';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { isLocalDeveloperRequest, localCorsPreflight, withLocalCors } from '../local-dev.mjs';
+import { validDeveloperToken } from '../developer-session.mjs';
 import { authorizeB2, deleteB2FileVersions, getB2Config, getB2DownloadAuthorization, makeB2DownloadUrl } from '../b2-storage.mjs';
 
 function developerOk(body) {
@@ -402,13 +403,4 @@ function issueDeveloperToken() {
   const expires = Math.floor(Date.now() / 1000) + 3600;
   const sig = createHmac('sha256', secret).update(`developer.${expires}`).digest('base64url');
   return `${expires}.${sig}`;
-}
-function validDeveloperToken(token) {
-  const secret = process.env.DEVICE_TOKEN_SECRET?.trim();
-  if (!secret || typeof token !== 'string') return false;
-  const [expires, sig, extra] = token.split('.');
-  if (extra || !/^\d+$/.test(expires) || Number(expires) <= Date.now() / 1000) return false;
-  const expected = createHmac('sha256', secret).update(`developer.${expires}`).digest('base64url');
-  const a = Buffer.from(sig || ''), b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
 }

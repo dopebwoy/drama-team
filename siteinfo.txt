@@ -19,7 +19,7 @@ When working on this project, treat the current source code and configuration as
 CURRENT PROJECT OVERVIEW
 
 Last refreshed: 2026-12-04
-Scope: updated the store.html photo upload workflow and sw.js background sync support. The requested `node --test` could not execute because the Windows sandbox is unsupported in this environment. No live deployment or external service checks were run.
+Scope: extracted the store page styles and script into cacheable store.css/store.js, limited gallery DOM creation to five cards per group, reduced background queue and image checks to small asynchronous batches, and made access checks non-blocking. `node --test` passes all 105 tests. No live deployment or external service checks were run.
 
 PROJECT PURPOSE AND TECHNOLOGY
 
@@ -30,7 +30,7 @@ The frontend is built with standard HTML, CSS, and browser JavaScript, with styl
 MAIN WEBSITE PAGES
 
 - index.html: homepage with community information, latest gallery uploads, active contribution event, meeting status, and app installation options.
-- store.html: grouped photo and video gallery with upload, browsing, preview, download, and video thumbnail features. Photo uploads are resized/compressed in the browser, stored in a persistent IndexedDB retry queue, and use XHR progress; supported browsers can resume queued uploads through Background Sync. Photo groups have an add-photos control. Video bytes are stored in private B2; Supabase stores gallery metadata and related images or thumbnails.
+- store.html: grouped photo and video gallery shell with upload, browsing, preview, download, and video thumbnail features. Its deferred page logic is in store.js and its styles are in store.css. Gallery groups create five cards initially and add later cards in batches on request. Photo uploads are resized/compressed in the browser, stored in a persistent IndexedDB retry queue, and use XHR progress; supported browsers can resume queued uploads through Background Sync. Photo groups have an add-photos control. Video bytes are stored in private B2; Supabase stores gallery metadata and related images or thumbnails.
 - about.html: community mission, website features, and member guide.
 - contact.html: public contact form.
 - contributions.html: active fundraising event, MTN MoMo contribution instructions, payment claims, comments, and payment status.
@@ -45,11 +45,13 @@ MAIN WEBSITE PAGES
 
 SHARED BROWSER JAVASCRIPT
 
-- guard.js: registers devices and checks site pause, blocks, meeting bans, and manager sessions before revealing protected pages.
+- guard.js: registers devices and checks site pause, blocks, meeting bans, and manager sessions. It uses cached access state for fast display, verifies status asynchronously, and immediately locks or redirects after confirmed denial.
+- store.js: deferred gallery, preview, upload, compression, progress, and IndexedDB queue logic shared by store.html across visits.
+- store.css: cacheable store page styles, including lightweight mobile card effects.
 - ledger-actions.js: adds contribution ledger interactions, including context-menu and touch controls.
 - meeting-float.js: creates a draggable floating meeting card and shares meeting state between tabs through browser storage and BroadcastChannel.
 - pwa.js: handles install prompts, browser-specific installation guidance, installer downloads, and a site visit reminder.
-- sw.js: service worker for caching, offline support, Background Sync retries for queued photo uploads, and notification interactions.
+- sw.js: service worker for offline navigation, cache-first static assets, small shell-cache batches, Background Sync upload batches, and notification interactions. It caches store.css and store.js separately from the gallery HTML.
 - treasurer-lightbox.js: lightbox behavior for treasurer photos.
 
 NETLIFY SERVERLESS FUNCTIONS
@@ -127,7 +129,8 @@ Node tests are in test/: app-download.test.js, contact-messages.test.js, contrib
 
 CURRENT CHECKUP NOTES
 
-- 2026-12-04: Added compact photo-group add buttons, trimmed/case-insensitive group matching, client-side photo optimization (2048px maximum dimension and JPEG/WebP quality 0.85), per-file XHR upload progress, and a persistent IndexedDB upload queue with wake lock and connectivity/visibility resume in store.html. Added Background Sync processing of pending photos in sw.js and incremented the service-worker cache version. Existing gallery sort/view/expansion and video upload paths were retained. Attempted `node --test`; the environment's Windows sandbox is unsupported, so tests could not execute. Changes were inspected locally; live Supabase, Background Sync, and mobile behavior were not verified.
+- 2026-12-04: `store.html` now loads page styles from cacheable `store.css` and page logic from deferred `store.js`; `sw.js` static shell cache is v7 and includes both files. Store and Umukomite galleries initially render five cards per group, with additional cards appended only on demand; image previews use lazy loading and async decoding, and availability/realtime DOM work is bounded or skipped when data is unchanged. Mobile card backgrounds and shadows are simplified across store, Umukomite, contributions, and meeting pages. `guard.js` displays pages during cached/background access checks while retaining manager/device enforcement. Store photo uploads retain client-side compression, the `+` group button, per-file progress, and the persistent IndexedDB auto-resume queue; queue work is batched. `meeting.html` includes the desktop join/control styling and three-column mobile button layout. Removed the temporary `.extract-store.cjs` helper. Final `node --test`: 105 passed, 0 failed; `git diff --check` is clean. The `.env` remains ignored and no credential-like literal assignments were detected in added diff lines. Live mobile, Supabase, LiveKit, and deployment behavior were not tested.
+- Earlier on 2026-12-04: Added compact photo-group add buttons, trimmed/case-insensitive group matching, client-side photo optimization (2048px maximum dimension and JPEG/WebP quality 0.85), per-file XHR upload progress, and a persistent IndexedDB upload queue with wake lock and connectivity/visibility resume in store.html. Added Background Sync processing of pending photos in sw.js and incremented the service-worker cache version. Existing gallery sort/view/expansion and video upload paths were retained. The initial `node --test` attempt could not execute in the Windows sandbox; the later passing verification is recorded above. Live Supabase, Background Sync, and mobile behavior were not verified at that time.
 - 2026-12-03: Added active-speaker notices and tile highlights, LiveKit data-channel hand raising, host hand lowering, and live emoji reactions to meeting.html. Verified with `node --test test/meeting-media.test.js test/page-inline-scripts.test.js` (19 tests passed). The change was checked locally; live LiveKit behavior was not verified.
 - The project-context inventory refresh was based on local source and configuration inspection; tests and build checks were not run during that inventory refresh.
 - Live Netlify deployment health and credentials/configuration for Supabase, B2, LiveKit, and push services were not verified.

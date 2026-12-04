@@ -10,24 +10,30 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 for (const [page, buttonId] of [['umukomite.html', 'startMeetingButton'], ['store.html', 'start-meeting-button']]) {
   test(`${page} meeting navigation reflects LiveKit status and remains usable during errors`, async () => {
     const html = await readFile(path.join(projectRoot, page), 'utf8');
+    const script = page === 'store.html'
+      ? await readFile(path.join(projectRoot, 'store.js'), 'utf8')
+      : html;
     assert.match(html, new RegExp(`id="${buttonId}"[^>]*href="meeting.html"[^>]*aria-label="Start the live meeting"[^>]*title="Start the live meeting"`));
-    assert.match(html, /fetch\("\/.netlify\/functions\/livekit-status"/);
-    assert.match(html, /cache: "no-store"/);
-    assert.match(html, /status\.active === true \|\| status\.ongoing === true \|\| participantCount > 0/);
-    assert.match(html, /ongoing \? "Join Meeting" : "Start Meeting"/);
-    assert.match(html, /ongoing \? "Join the live meeting" : "Start the live meeting"/);
-    assert.match(html, /window\.setInterval\([\s\S]*?30000\)/);
-    assert.match(html, /addEventListener\("visibilitychange"/);
+    if (page === 'store.html') assert.match(html, /<script defer src="\.\/store\.js"><\/script>/);
+    assert.match(script, /fetch\("\/.netlify\/functions\/livekit-status"/);
+    assert.match(script, /cache: "no-store"/);
+    assert.match(script, /status\.active === true \|\| status\.ongoing === true \|\| participantCount > 0/);
+    assert.match(script, /ongoing \? "Join Meeting" : "Start Meeting"/);
+    assert.match(script, /ongoing \? "Join the live meeting" : "Start the live meeting"/);
+    assert.match(script, /window\.setInterval\([\s\S]*?30000\)/);
+    assert.match(script, /addEventListener\("visibilitychange"/);
     assert.match(html, /href="meeting\.html"/);
-    assert.match(html, /catch \{\s*\/\/ Keep the default or last known label; the meeting button remains available\./);
+    assert.match(script, /catch \{\s*\/\/ Keep the default or last known label; the meeting button remains available\./);
   });
 
   test(`${page} changes its actual meeting button label for active and inactive LiveKit responses`, async () => {
     const html = await readFile(path.join(projectRoot, page), 'utf8');
-    const source = [...html.matchAll(/<script\b(?![^>]*\bsrc=)([^>]*)>([\s\S]*?)<\/script>/gi)]
-      .map(([, , script]) => script)
-      .find(script => script.includes('checkingMeetingStatus'));
-    assert.ok(source, 'meeting status inline script exists');
+    const source = page === 'store.html'
+      ? await readFile(path.join(projectRoot, 'store.js'), 'utf8')
+      : [...html.matchAll(/<script\b(?![^>]*\bsrc=)([^>]*)>([\s\S]*?)<\/script>/gi)]
+        .map(([, , script]) => script)
+        .find(script => script.includes('checkingMeetingStatus'));
+    assert.ok(source, 'meeting status page script exists');
 
     const button = {
       textContent: 'Start Meeting', title: 'Start the live meeting', href: 'meeting.html', disabled: false,

@@ -1,5 +1,5 @@
 window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
+  function gtag(){window.dataLayer.push(arguments);}
   gtag('js', new Date());
 
   gtag('config', 'G-M7B25JY4QZ');
@@ -12,8 +12,11 @@ window.dataLayer = window.dataLayer || [];
         const meetingScheduleNotice = document.getElementById("meetingScheduleNotice");
         let checkingMeetingStatus = false;
         let scheduledMeetingAt = null;
+        let scheduledMeetingTimeText = "";
         function setMeetingButtonState(ongoing) {
             if (!startMeetingButton) return;
+            if (startMeetingButton.dataset?.meetingActive === String(ongoing)) return;
+            if (startMeetingButton.dataset) startMeetingButton.dataset.meetingActive = String(ongoing);
             const label = ongoing ? "Join Meeting" : "Start Meeting";
             const accessibleLabel = ongoing ? "Join the live meeting" : "Start the live meeting";
             startMeetingButton.textContent = label;
@@ -33,15 +36,20 @@ window.dataLayer = window.dataLayer || [];
             const minutes = Math.floor((seconds % 3600) / 60);
             const remainder = seconds % 60;
             const countdown = [hours ? `${hours}h` : "", minutes || hours ? `${minutes}m` : "", `${remainder}s`].filter(Boolean).join(" ");
-            meetingScheduleNotice.textContent = `Upcoming meeting: ${meetingTimeLabel(scheduledMeetingAt)} · starts in ${countdown}.`;
+            meetingScheduleNotice.textContent = `Upcoming meeting: ${scheduledMeetingTimeText} · starts in ${countdown}.`;
         }
         function renderMeetingSchedule(schedule) {
-            scheduledMeetingAt = Date.parse(schedule?.effective_at);
-            if (!Number.isFinite(scheduledMeetingAt)) {
+            const nextMeetingAt = Date.parse(schedule?.effective_at);
+            if (!Number.isFinite(nextMeetingAt)) {
+                if (scheduledMeetingAt === null && meetingScheduleNotice.hidden) return;
                 scheduledMeetingAt = null;
+                scheduledMeetingTimeText = "";
                 meetingScheduleNotice.hidden = true;
                 return;
             }
+            if (scheduledMeetingAt === nextMeetingAt && !meetingScheduleNotice.hidden) return;
+            scheduledMeetingAt = nextMeetingAt;
+            scheduledMeetingTimeText = meetingTimeLabel(scheduledMeetingAt);
             meetingScheduleNotice.hidden = false;
             updateMeetingScheduleCountdown();
         }
@@ -69,9 +77,14 @@ window.dataLayer = window.dataLayer || [];
         window.setInterval(() => {
             if (!document.hidden) refreshMeetingButtonStatus();
         }, 30000);
-        window.setInterval(updateMeetingScheduleCountdown, 1000);
+        window.setInterval(() => {
+            if (!document.hidden) updateMeetingScheduleCountdown();
+        }, 5000);
         document.addEventListener("visibilitychange", () => {
-            if (!document.hidden) refreshMeetingButtonStatus();
+            if (!document.hidden) {
+                refreshMeetingButtonStatus();
+                updateMeetingScheduleCountdown();
+            }
         });
         function clearManagerSession() {
             if (window.dtmClearManagerSession) {
@@ -613,7 +626,7 @@ window.dataLayer = window.dataLayer || [];
                 }
             };
 
-            await Promise.all(Array.from({ length: Math.min(8, targets.length) }, worker));
+            await Promise.all(Array.from({ length: Math.min(2, targets.length) }, worker));
             if (!container.querySelector(".gallery-item") && galleryItems.length === 0) {
                 renderGallery([]);
             }

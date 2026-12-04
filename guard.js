@@ -71,7 +71,6 @@
   const cacheKey = 'dtf_site_access_cache';
   const cacheLifetimeMs = 2 * 60 * 1000;
   let accessLocked = false;
-  let hasFreshAllowedCache = false;
   let verifyingScreen;
   function currentIdentity() {
     const name = localStorage.getItem('name') || sessionStorage.getItem('dtm_name') || 'Visitor';
@@ -94,6 +93,12 @@
   function writeCache(state) {
     try { sessionStorage.setItem(cacheKey, JSON.stringify({ checkedAt: Date.now(), identity: currentIdentity(), state })); }
     catch { /* Access checks still work when storage is unavailable. */ }
+  }
+  async function guardFetch(url, options = {}) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try { return await fetch(url, { ...options, signal: controller.signal }); }
+    finally { clearTimeout(timeout); }
   }
   const accessStyle = document.createElement('style');
   accessStyle.textContent = '#dtf-access-verifying{position:fixed;top:8px;right:8px;z-index:2147483646;display:flex;align-items:center;pointer-events:none;color:#f3efe7;font:12px/1.4 system-ui,sans-serif}.dtf-access-verifying-card{display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid #303943;border-radius:10px;background:#161b22eF;box-shadow:0 3px 10px #0005}.dtf-access-verifying-card .dtf-button-spinner{width:16px;height:16px;flex-basis:16px;border-width:2px;color:#e6c989}';
@@ -181,7 +186,7 @@
     const token = getManagerSessionToken();
     if (!token) return;
     try {
-      const response = await fetch('/.netlify/functions/site-admin', {
+      const response = await guardFetch('/.netlify/functions/site-admin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'manager-state', sessionToken: token })
@@ -203,7 +208,7 @@
     const token = getManagerSessionToken();
     if (!token) { rejectManagerSession(); return false; }
     try {
-      const response = await fetch('/.netlify/functions/site-admin', {
+      const response = await guardFetch('/.netlify/functions/site-admin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'manager-state', sessionToken: token })
@@ -218,78 +223,94 @@
       const role = getManagerSessionToken() ? 'umukomite' : 'member';
       let token = localStorage.getItem(tokenKey);
       if (!token) {
-        const res = await fetch('/.netlify/functions/site-admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'register-device', deviceId, name, role }) });
+        const res = await guardFetch('/.netlify/functions/site-admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'register-device', deviceId, name, role }) });
         const result = await res.json().catch(() => ({}));
         if (!res.ok) {
-          if (isSensitivePage && !hasFreshAllowedCache) lockPage('Could not verify access', result.error || `Device check failed (${res.status}).`);
-          else if (isSensitivePage) return;
-          else show(result.error || `Device check failed (${res.status}).`, 'warning');
+          if (result.blocked || (pageName === 'meeting.html' && result.bannedFromMeet)) {
+            const state = { blocked: result.blocked === true, paused: result.paused === true, bannedFromMeet: result.bannedFromMeet === true, whatsappUrl: null };
+            lockPage(deniedMessage(state));
+          } else show(result.error || `Device check failed (${res.status}).`, 'warning');
           return;
         }
         token = result.token; localStorage.setItem(tokenKey, token);
         if (result.blocked || (pageName === 'meeting.html' && result.bannedFromMeet)) {
           const state = { blocked: result.blocked === true, paused: false, bannedFromMeet: result.bannedFromMeet === true, whatsappUrl: null };
-          hasFreshAllowedCache = false; writeCache(state); lockPage(deniedMessage(state)); return;
+          writeCache(state); lockPage(deniedMessage(state)); return;
         }
       }
-      let res = await fetch(`/.netlify/functions/site-admin?action=status&deviceId=${encodeURIComponent(deviceId)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+      let res = await guardFetch(`/.netlify/functions/site-admin?action=status&deviceId=${encodeURIComponent(deviceId)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
       if (res.status === 401 && token) {
-        const refreshResponse = await fetch('/.netlify/functions/site-admin', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'register-device',deviceId,name,role}) });
+        const refreshResponse = await guardFetch('/.netlify/functions/site-admin', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'register-device',deviceId,name,role}) });
         const refreshed = await refreshResponse.json().catch(() => ({}));
         if (!refreshResponse.ok) {
-          if (isSensitivePage && !hasFreshAllowedCache) lockPage('Could not verify access', refreshed.error || `Device check failed (${refreshResponse.status}).`);
-          else if (isSensitivePage) return;
-          else show(refreshed.error || `Device check failed (${refreshResponse.status}).`, 'warning');
+          if (refreshed.blocked || (pageName === 'meeting.html' && refreshed.bannedFromMeet)) {
+            const state = { blocked: refreshed.blocked === true, paused: refreshed.paused === true, bannedFromMeet: refreshed.bannedFromMeet === true, whatsappUrl: null };
+            lockPage(deniedMessage(state));
+          } else show(refreshed.error || `Device check failed (${refreshResponse.status}).`, 'warning');
           return;
         }
         token = refreshed.token; localStorage.setItem(tokenKey,token);
         if (refreshed.blocked || (pageName === 'meeting.html' && refreshed.bannedFromMeet)) {
           const state = { blocked: refreshed.blocked === true, paused: false, bannedFromMeet: refreshed.bannedFromMeet === true, whatsappUrl: null };
-          hasFreshAllowedCache = false; writeCache(state); lockPage(deniedMessage(state)); return;
+          writeCache(state); lockPage(deniedMessage(state)); return;
         }
-        res = await fetch(`/.netlify/functions/site-admin?action=status&deviceId=${encodeURIComponent(deviceId)}`, { headers:{Authorization:`Bearer ${token}`} });
+        res = await guardFetch(`/.netlify/functions/site-admin?action=status&deviceId=${encodeURIComponent(deviceId)}`, { headers:{Authorization:`Bearer ${token}`} });
       }
       if (!res.ok) {
         const error = await res.json().catch(() => ({}));
-        if (isSensitivePage && !hasFreshAllowedCache) lockPage('Could not verify access', error.error || `Site status check failed (${res.status}).`);
-        else if (isSensitivePage) return;
-        else show(error.error || `Site status check failed (${res.status}).`, 'warning');
+        if (error.blocked || error.paused || (pageName === 'meeting.html' && error.bannedFromMeet)) {
+          const state = { blocked: error.blocked === true, paused: error.paused === true, bannedFromMeet: error.bannedFromMeet === true, whatsappUrl: null };
+          lockPage(deniedMessage(state));
+        } else show(error.error || `Site status check failed (${res.status}).`, 'warning');
         return;
       }
       const state = await res.json();
       const safeState = { blocked: Boolean(state.blocked), paused: Boolean(state.paused), bannedFromMeet: Boolean(state.bannedFromMeet), whatsappUrl: state.whatsappUrl || null };
       writeCache(safeState);
-      hasFreshAllowedCache = !deniedMessage(safeState);
       if (accessLocked && !deniedMessage(state)) { location.reload(); return; }
       applyState(state);
     } catch (error) {
       const message = `Site access check failed: ${error.message || 'network error'}.`;
-      if (isSensitivePage && !hasFreshAllowedCache) lockPage('Could not verify access', message);
-      else if (isSensitivePage) return;
-      else show(message, 'warning');
+      show(message, 'warning');
     }
   }
   const managerPage = managerPageNames.has(pageName);
   if (managerPage) {
     if (!currentManagerToken) rejectManagerSession();
     else {
-      showVerifying();
-      (async () => {
-        while (!managerSessionRedirecting) {
-          if (await validateManagerSession()) {
-            await refresh();
-            await new Promise(resolve => setTimeout(resolve, 15000));
-          } else if (!managerSessionRedirecting) {
-            await new Promise(resolve => setTimeout(resolve, 5000));
+      const cachedAccess = readFreshCache() || readCachedAccess();
+      if (cachedAccess) {
+        applyState(cachedAccess.state);
+      } else showVerifying();
+
+      let managerCheckInProgress = false;
+      const verifyManagerAccess = async () => {
+        if (managerCheckInProgress || managerSessionRedirecting || document.hidden) return;
+        managerCheckInProgress = true;
+        try {
+          const accessCheck = refresh();
+          const managerIsValid = await validateManagerSession();
+          if (!managerIsValid) {
+            if (!managerSessionRedirecting) show('Could not verify the manager session. Protected actions may be unavailable.', 'warning');
+            return;
           }
+          blocked.hidden = true;
+          await accessCheck;
+        } finally {
+          managerCheckInProgress = false;
         }
-      })();
+      };
+      void verifyManagerAccess();
+      window.setInterval(verifyManagerAccess, 30000);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) void verifyManagerAccess();
+      });
     }
   } else if (pageName !== 'dev-secret.html') {
     const freshCache = readFreshCache();
-    if (freshCache) {
-      hasFreshAllowedCache = !deniedMessage(freshCache.state);
-      applyState(freshCache.state);
+    const cachedAccess = freshCache || readCachedAccess();
+    if (cachedAccess) {
+      applyState(cachedAccess.state);
     } else if (isSensitivePage) showVerifying();
     else revealPage();
     if (pageName !== 'login.html') refresh();

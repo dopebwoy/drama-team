@@ -978,8 +978,11 @@
         let latestMeetingActive = false;
         let latestMeetingSchedule = null;
         let scheduledMeetingAt = null;
+        let lastRenderedScheduleSignature = null;
         function setMeetingButtonState(ongoing) {
             if (!startMeetingButton) return;
+            if (startMeetingButton.dataset?.meetingActive === String(ongoing)) return;
+            if (startMeetingButton.dataset) startMeetingButton.dataset.meetingActive = String(ongoing);
             const label = ongoing ? "Join Meeting" : "Start Meeting";
             const accessibleLabel = ongoing ? "Join the live meeting" : "Start the live meeting";
             startMeetingButton.textContent = label;
@@ -1005,6 +1008,11 @@
         function renderScheduledMeeting(schedule) {
             latestMeetingSchedule = schedule || null;
             scheduledMeetingAt = Date.parse(schedule?.effective_at);
+            const signature = Number.isFinite(scheduledMeetingAt)
+                ? `${scheduledMeetingAt}|${schedule?.scheduled_at || ""}|${schedule?.extension_count || 0}`
+                : "";
+            if (signature === lastRenderedScheduleSignature) return;
+            lastRenderedScheduleSignature = signature;
             if (!Number.isFinite(scheduledMeetingAt)) {
                 scheduledMeetingAt = null;
                 scheduledMeetingCard.hidden = true;
@@ -1106,7 +1114,9 @@
                 button.disabled = false;
             }
         });
-        window.setInterval(updateScheduledMeetingCountdown, 1000);
+        window.setInterval(() => {
+            if (!document.hidden) updateScheduledMeetingCountdown();
+        }, 5000);
 
         const SUPABASE_URL = "https://fedwjrefdabcbbklaafz.supabase.co";
         const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_wL7XncIhcH0fqjL_Mxo4Lg_U5z_2edi";
@@ -1169,6 +1179,7 @@
         let pendingDeleteType = "photo";
         let toastTimer;
         let meetingRefreshInProgress = false;
+        let lastMeetingParticipantsSignature = null;
 
         if (!managerSessionToken) {
             window.location.replace("login.html?role=umukomite");
@@ -1306,6 +1317,17 @@
         }
 
         function renderMeetingParticipants(participants) {
+            const signature = JSON.stringify(participants.map(participant => ({
+                identity: participant.identity,
+                name: participant.name,
+                role: participant.role,
+                microphoneStatus: participant.microphoneStatus,
+                cameraStatus: participant.cameraStatus,
+                isMeetingLeader: participant.isMeetingLeader === true,
+                canRemove: participant.canRemove === true
+            })).sort((a, b) => String(a.identity || a.name).localeCompare(String(b.identity || b.name))));
+            if (signature === lastMeetingParticipantsSignature) return;
+            lastMeetingParticipantsSignature = signature;
             meetingParticipants.replaceChildren();
             meetingCount.textContent = `${participants.length} in meeting`;
             if (!participants.length) {
@@ -1428,6 +1450,7 @@
             } catch (error) {
                 setMeetingStatus(error.message, "error");
                 meetingCount.textContent = "Unavailable";
+                lastMeetingParticipantsSignature = null;
                 meetingParticipants.replaceChildren();
                 const empty = document.createElement("p");
                 empty.className = "moderation-empty";
@@ -1482,7 +1505,7 @@
             refreshMeetingParticipants();
             window.setInterval(() => {
                 if (!document.hidden) refreshMeetingParticipants();
-            }, 15000);
+            }, 30000);
         }
 
         function showToast(message, type = "") {
@@ -1915,6 +1938,7 @@
                             }
                             renderedCount = nextEnd;
                             updateSelectionUI();
+                            if (activeMediaType === "photo") window.setTimeout(validatePhotoAvailabilityAfterRender, 0);
                         }
                         updateMore();
                     });
@@ -2170,19 +2194,37 @@
         async function validatePhotoAvailabilityAfterRender() {
             let nextIndex = 0;
             let changed = false;
+            const visibleCards = Array.from(gallery.querySelectorAll(".photo-card[data-id]"));
+            const visibleIds = new Set(visibleCards.map(card => String(card.dataset.id)));
+            const targets = photos.filter(photo => visibleIds.has(String(photo.id)) && photo.storage_path && photo.storageAvailable === null);
             const worker = async () => {
-                while (nextIndex < photos.length) {
-                    const photo = photos[nextIndex++];
+                while (nextIndex < targets.length) {
+                    const photo = targets[nextIndex++];
                     const available = await checkStorageObjectExists(photo.storage_path);
                     if (available === null || photo.storageAvailable === available) continue;
                     photo.storageAvailable = available;
                     changed = true;
                 }
             };
-            await Promise.all(Array.from({ length: Math.min(8, photos.length) }, worker));
+            await Promise.all(Array.from({ length: Math.min(2, targets.length) }, worker));
             if (changed) {
-                render();
-                renderActivityTable();
+                const cardsById = new Map(visibleCards.map(card => [String(card.dataset.id), card]));
+                for (const photo of targets) {
+                    if (photo.storageAvailable !== false) continue;
+                    const card = cardsById.get(String(photo.id));
+                    if (!card) continue;
+                    const frame = card.querySelector(".photo-frame");
+                    const actions = card.querySelector(".photo-actions");
+                    const viewButton = actions?.querySelector("button:not(.delete-one)");
+                    if (viewButton) viewButton.disabled = true;
+                    if (frame && !frame.querySelector(".photo-original-missing")) {
+                        const missing = document.createElement("div");
+                        missing.className = "broken photo-original-missing";
+                        missing.textContent = "Original missing";
+                        frame.appendChild(missing);
+                    }
+                }
+                updateStats();
             }
         }
 

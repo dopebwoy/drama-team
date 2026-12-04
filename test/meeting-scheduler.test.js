@@ -172,9 +172,10 @@ test('a concurrent manager cancellation cannot be undone by a stale status exten
 });
 
 test('community pages render a schedule notice and manager page exposes scheduling and cancellation controls', async () => {
-  const [index, store, meeting, manager] = await Promise.all([
+  const [index, store, storeScript, meeting, manager] = await Promise.all([
     readFile(new URL('../index.html', import.meta.url), 'utf8'),
     readFile(new URL('../store.html', import.meta.url), 'utf8'),
+    readFile(new URL('../store.js', import.meta.url), 'utf8'),
     readFile(new URL('../meeting.html', import.meta.url), 'utf8'),
     readFile(new URL('../umukomite.html', import.meta.url), 'utf8')
   ]);
@@ -183,7 +184,8 @@ test('community pages render a schedule notice and manager page exposes scheduli
   assert.match(index, /Starts in \$\{formatRemaining\(remaining\)\}/);
   assert.match(index, /Africa\/Kigali/);
   assert.match(store, /id="meetingScheduleNotice"/);
-  assert.match(store, /Upcoming meeting: \$\{meetingTimeLabel\(scheduledMeetingAt\)\}/);
+  assert.match(storeScript, /scheduledMeetingTimeText = meetingTimeLabel\(scheduledMeetingAt\)/);
+  assert.match(storeScript, /Upcoming meeting: \$\{scheduledMeetingTimeText\}/);
   assert.match(meeting, /id="upcomingMeetingNotice"/);
   assert.match(meeting, /refreshScheduledMeetingNotice\(\)/);
   assert.match(manager, /id="scheduledMeetingCard"/);

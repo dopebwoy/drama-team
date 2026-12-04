@@ -603,6 +603,21 @@
             overflow-wrap: anywhere;
         }
 
+        .photo-upload-stop {
+            min-height: 40px;
+            padding: 8px 12px;
+            border: 1px solid #8b5656;
+            border-radius: 8px;
+            background: #492626;
+            color: #fff;
+            font: 700 12px/1.2 system-ui, sans-serif;
+            cursor: pointer;
+        }
+
+        .photo-upload-stop[hidden] { display: none; }
+
+        .photo-upload-stop:focus-visible { outline: 2px solid #f1b0a8; outline-offset: 2px; }
+
         .photo-queue-actions {
             display: flex;
             flex: 1 1 100%;
@@ -612,6 +627,14 @@
         }
 
         .photo-queue-actions[hidden] { display: none; }
+
+        .photo-queue-actions > span {
+            flex: 1 1 100%;
+            min-width: 0;
+            color: var(--muted);
+            font-size: 12px;
+            overflow-wrap: anywhere;
+        }
 
         .photo-queue-actions button {
             min-height: 40px;

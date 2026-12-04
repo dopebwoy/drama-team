@@ -9,7 +9,7 @@
     <meta name="apple-mobile-web-app-title" content="Drama Team">
     <link rel="apple-touch-icon" href="/photos/apple-touch-icon.png">
     <script src="/pwa.js" defer></script>
-    <script src="/meeting-float.js" defer></script>
+    <script src="/meeting-float.js" defer></script><script src="/upload-runner.js" defer></script>
     <script src="/guard.js" defer></script>
     <title>Drama Team Family Gallery | ES Rugabano</title>
     <meta name="description" content="Browse Drama Team Family photos and videos from performances, gatherings and memories at ES Rugabano in Rwanda.">
@@ -80,7 +80,9 @@
                 <div class="tool" id="videoUploadStatus" role="status" aria-live="polite" hidden>
                     <progress id="videoProgress" max="100" value="0" aria-label="Overall upload progress"></progress>
                     <span id="videoProgressText"></span>
+                    <button type="button" id="stopPhotoUpload" class="photo-upload-stop" hidden>Stop upload</button>
                     <div id="photoQueueActions" class="photo-queue-actions" hidden>
+                        <span id="photoQueueFailureSummary"></span>
                         <button type="button" id="retryFailedPhotos">Retry failed</button>
                         <button type="button" id="clearFailedPhotos">Clear failed</button>
                     </div>

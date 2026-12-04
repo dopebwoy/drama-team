@@ -1,4 +1,4 @@
-const CACHE_NAME = 'drama-team-shell-v8';
+const CACHE_NAME = 'drama-team-shell-v9';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -9,6 +9,8 @@ const APP_SHELL = [
   '/store.html',
   '/store.css',
   '/store.js',
+  '/upload-runner.js',
+  '/upload-worker.js',
   '/login.html',
   '/meeting.html',
   '/404.html',
@@ -102,6 +104,12 @@ self.addEventListener('fetch', event => {
 
 const PHOTO_QUEUE_DB = 'dtm-photo-upload-queue';
 const PHOTO_QUEUE_STORE = 'pending';
+const PHOTO_RUNNER_LOCK_ID = '__dtm_photo_upload_runner_lock__';
+const PHOTO_ITEM_LEASE_MS = 90 * 1000;
+const PHOTO_ITEM_RENEW_MS = 20 * 1000;
+let backgroundPhotoStopRequested = false;
+const activeBackgroundPhotoRequests = new Set();
+let backgroundPhotoRunPromise = null;
 
 function openPhotoQueueDb() {
   return new Promise((resolve, reject) => {
@@ -128,6 +136,42 @@ async function photoQueueTransaction(mode, operation) {
   });
 }
 
+async function hasActivePhotoUploadRunnerLock() {
+  let active = false;
+  await photoQueueTransaction('readonly', store => {
+    const request = store.get(PHOTO_RUNNER_LOCK_ID);
+    request.onsuccess = () => { active = Number(request.result?.leaseUntil) > Date.now(); };
+  });
+  return active;
+}
+
+async function clearPendingPhotoUploadQueue() {
+  let cleared = 0;
+  while (true) {
+    const ids = [];
+    await photoQueueTransaction('readonly', store => {
+      const request = store.openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor || ids.length >= 50) return;
+        const item = cursor.value;
+        if (item.id !== PHOTO_RUNNER_LOCK_ID && item.status !== 'runner-lock' && item.status !== 'failed') ids.push(item.id);
+        if (ids.length < 50) cursor.continue();
+      };
+    });
+    if (!ids.length) break;
+    await photoQueueTransaction('readwrite', store => ids.forEach(id => store.delete(id)));
+    cleared += ids.length;
+    await new Promise(resolve => setTimeout(resolve, 0));
+  }
+  return cleared;
+}
+
+async function notifyPhotoUploadClients(message) {
+  const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  clients.forEach(client => client.postMessage(message));
+}
+
 async function getPendingPhotoUploadBatch(limit = 2) {
   let items = [];
   await photoQueueTransaction('readonly', store => {
@@ -135,7 +179,7 @@ async function getPendingPhotoUploadBatch(limit = 2) {
     request.onsuccess = () => {
       const cursor = request.result;
       if (!cursor || items.length >= limit) return;
-      if (cursor.value.status !== 'failed') items.push(cursor.value);
+      if (cursor.value.id !== PHOTO_RUNNER_LOCK_ID && cursor.value.status !== 'runner-lock' && cursor.value.status !== 'failed') items.push(cursor.value);
       if (items.length < limit) cursor.continue();
     };
   });
@@ -149,7 +193,7 @@ async function getPendingPhotoUploadCount() {
     request.onsuccess = () => {
       const cursor = request.result;
       if (!cursor) return;
-      if (cursor.value.status !== 'failed') count++;
+      if (cursor.value.id !== PHOTO_RUNNER_LOCK_ID && cursor.value.status !== 'runner-lock' && cursor.value.status !== 'failed') count++;
       cursor.continue();
     };
   });
@@ -163,14 +207,26 @@ async function claimPendingPhotoUpload(id) {
     const request = store.get(id);
     request.onsuccess = () => {
       const item = request.result;
-      if (!item || item.status === 'failed' || item.leaseUntil > Date.now()) return;
-      item.leaseUntil = Date.now() + 5 * 60 * 1000;
+      if (!item || item.id === PHOTO_RUNNER_LOCK_ID || item.status === 'runner-lock' || item.status === 'failed' || item.leaseUntil > Date.now()) return;
+      item.leaseUntil = Date.now() + PHOTO_ITEM_LEASE_MS;
       item.leaseToken = leaseToken;
       store.put(item);
       claimed = { ...item, leaseToken };
     };
   });
   return claimed;
+}
+
+async function renewPendingPhotoUpload(id, leaseToken) {
+  await photoQueueTransaction('readwrite', store => {
+    const request = store.get(id);
+    request.onsuccess = () => {
+      const item = request.result;
+      if (!item || item.leaseToken !== leaseToken) return;
+      item.leaseUntil = Date.now() + PHOTO_ITEM_LEASE_MS;
+      store.put(item);
+    };
+  });
 }
 
 async function releasePendingPhotoUpload(id, leaseToken) {
@@ -247,15 +303,24 @@ function photoObjectUrl(item, path) {
 }
 
 async function uploadPhotoObjectInBackground(item, path, blob, contentType, cacheControl) {
-  const response = await fetch(photoObjectUrl(item, path), {
-    method: 'POST',
-    headers: photoUploadHeaders(item, {
-      'Content-Type': contentType,
-      'cache-control': cacheControl,
-      'x-upsert': 'true'
-    }),
-    body: blob
-  });
+  if (backgroundPhotoStopRequested) throw new DOMException('Upload stopped.', 'AbortError');
+  const controller = new AbortController();
+  activeBackgroundPhotoRequests.add(controller);
+  let response;
+  try {
+    response = await fetch(photoObjectUrl(item, path), {
+      method: 'POST',
+      headers: photoUploadHeaders(item, {
+        'Content-Type': contentType,
+        'cache-control': cacheControl,
+        'x-upsert': 'true'
+      }),
+      body: blob,
+      signal: controller.signal
+    });
+  } finally {
+    activeBackgroundPhotoRequests.delete(controller);
+  }
   if (!response.ok) {
     const message = await response.text();
     const error = new Error(message || `Photo storage upload failed (${response.status}).`);
@@ -325,51 +390,107 @@ async function uploadPendingPhotoInBackground(item) {
   }
 }
 
-async function resumePendingPhotoUploads() {
-  const queue = await getPendingPhotoUploadBatch(2);
-  let completed = 0;
-  let failures = 0;
-  let permanentFailures = 0;
-  for (const queuedItem of queue) {
-    const item = await claimPendingPhotoUpload(queuedItem.id);
-    if (!item) continue;
-    try {
-      await uploadPendingPhotoInBackground(item);
-      await deletePendingPhotoUpload(item.id);
-      completed++;
-    } catch (error) {
-      console.error(`Background photo upload failed for ${item.fileName}:`, error);
-      if (isPermanentPhotoUploadError(error)) {
+async function resumePendingPhotoUploads({ drain = false } = {}) {
+  if (await hasActivePhotoUploadRunnerLock()) return;
+  if (backgroundPhotoRunPromise) return backgroundPhotoRunPromise;
+  backgroundPhotoStopRequested = false;
+  backgroundPhotoRunPromise = (async () => {
+    const total = await getPendingPhotoUploadCount();
+    let uploaded = 0;
+    let failures = 0;
+    let permanentFailures = 0;
+    let processedBatch = false;
+
+    while (!backgroundPhotoStopRequested) {
+      const queue = await getPendingPhotoUploadBatch(2);
+      if (!queue.length) break;
+      processedBatch = true;
+      for (const queuedItem of queue) {
+        if (backgroundPhotoStopRequested) break;
+        const item = await claimPendingPhotoUpload(queuedItem.id);
+        if (!item) continue;
+        const leaseHeartbeat = setInterval(() => {
+          void renewPendingPhotoUpload(item.id, item.leaseToken).catch(error => console.warn('Could not renew a background photo upload lease:', error));
+        }, PHOTO_ITEM_RENEW_MS);
         try {
-          await markPendingPhotoUploadFailed(item.id, item.leaseToken, error);
-          permanentFailures++;
-        } catch (markError) {
-          failures++;
-          console.error(`Could not mark the rejected photo queue item ${item.id} as failed:`, markError);
-          try { await releasePendingPhotoUpload(item.id, item.leaseToken); }
-          catch (releaseError) { console.error(`Could not release the photo upload queue item ${item.id}:`, releaseError); }
-        }
-      } else {
-        failures++;
-        try {
-          await releasePendingPhotoUpload(item.id, item.leaseToken);
-        } catch (releaseError) {
-          console.error(`Could not release the photo upload queue item ${item.id}:`, releaseError);
+          await uploadPendingPhotoInBackground(item);
+          if (backgroundPhotoStopRequested) break;
+          await deletePendingPhotoUpload(item.id);
+          uploaded++;
+          await notifyPhotoUploadClients({
+            type: 'dtm-photo-upload-progress',
+            phase: 'uploading',
+            active: true,
+            total,
+            uploaded,
+            percent: total ? Math.min(100, Math.floor(uploaded / total * 100)) : 100
+          });
+        } catch (error) {
+          if (backgroundPhotoStopRequested) break;
+          console.error(`Background photo upload failed for ${item.fileName}:`, error);
+          if (isPermanentPhotoUploadError(error)) {
+            try {
+              await markPendingPhotoUploadFailed(item.id, item.leaseToken, error);
+              permanentFailures++;
+            } catch (markError) {
+              failures++;
+              console.error(`Could not mark the rejected photo queue item ${item.id} as failed:`, markError);
+              try { await releasePendingPhotoUpload(item.id, item.leaseToken); }
+              catch (releaseError) { console.error(`Could not release the photo upload queue item ${item.id}:`, releaseError); }
+            }
+          } else {
+            failures++;
+            try { await releasePendingPhotoUpload(item.id, item.leaseToken); }
+            catch (releaseError) { console.error(`Could not release the photo upload queue item ${item.id}:`, releaseError); }
+          }
+        } finally {
+          clearInterval(leaseHeartbeat);
         }
       }
+      if (!drain) break;
     }
-  }
 
-  if (completed || permanentFailures) {
-    const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    clients.forEach(client => client.postMessage({
-      type: completed ? 'dtm-photo-upload-complete' : 'dtm-photo-upload-queue-updated'
-    }));
-  }
-  const remaining = await getPendingPhotoUploadCount();
-  if (failures) throw new Error(`${failures} background photo upload${failures === 1 ? '' : 's'} need another retry.`);
-  if (remaining) throw new Error('More photo uploads remain queued for the next background batch.');
+    if (backgroundPhotoStopRequested) {
+      await notifyPhotoUploadClients({ type: 'dtm-photo-upload-stopped', phase: 'stopped', active: false, total, uploaded, percent: 0 });
+      return;
+    }
+    const remaining = await getPendingPhotoUploadCount();
+    if (processedBatch || !remaining) {
+      await notifyPhotoUploadClients({
+        type: 'dtm-photo-upload-complete',
+        phase: 'complete',
+        active: false,
+        total,
+        uploaded,
+        failed: permanentFailures + failures,
+        percent: remaining ? (total ? Math.min(100, Math.floor(uploaded / total * 100)) : 100) : 100
+      });
+    }
+    if (failures) throw new Error(`${failures} background photo upload${failures === 1 ? '' : 's'} need another retry.`);
+    if (remaining && !drain) throw new Error('More photo uploads remain queued for the next background batch.');
+  })();
+  try { return await backgroundPhotoRunPromise; }
+  finally { backgroundPhotoRunPromise = null; }
 }
+
+self.addEventListener('message', event => {
+  const message = event.data || {};
+  if (message.type === 'dtm-photo-upload-start') {
+    backgroundPhotoStopRequested = false;
+    event.waitUntil(resumePendingPhotoUploads({ drain: true }));
+    return;
+  }
+  if (message.type === 'dtm-photo-upload-stop') {
+    backgroundPhotoStopRequested = true;
+    activeBackgroundPhotoRequests.forEach(controller => controller.abort());
+    event.waitUntil((async () => {
+      await clearPendingPhotoUploadQueue();
+      if (!backgroundPhotoRunPromise) {
+        await notifyPhotoUploadClients({ type: 'dtm-photo-upload-stopped', phase: 'stopped', active: false, total: 0, uploaded: 0, percent: 0 });
+      }
+    })());
+  }
+});
 
 self.addEventListener('sync', event => {
   if (event.tag === 'dtm-photo-upload') event.waitUntil(resumePendingPhotoUploads());

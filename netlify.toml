@@ -15,6 +15,12 @@
 
 # Local-only files are ignored by Git and explicitly return 404 on Netlify.
 [[redirects]]
+  from = "/index.html"
+  to = "/"
+  status = 301
+  force = true
+
+[[redirects]]
   from = "/dev-secret.html"
   to = "/404.html"
   status = 404

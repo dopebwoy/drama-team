@@ -1,0 +1,423 @@
+DRAMA TEAM FAMILY WEBSITE - PROJECT REFERENCE
+Generated: 2026-12-14
+
+PURPOSE AND SCOPE
+-----------------
+This is a full-stack website for the Drama Team Family (ES Rugabano). It combines
+a public information site, photo/video gallery, member sign-in, family
+contribution tracking, contact inbox, live video meetings, site/device controls,
+and installable/offline-friendly PWA behavior.
+
+This guide describes the authored project files and the current working-tree
+implementation. The project is intentionally serverless: static HTML/CSS and
+browser JavaScript are served from the repository root; Netlify Functions
+provide trusted server-side APIs; Supabase provides PostgreSQL/REST and photo
+storage; Backblaze B2 stores private video objects; LiveKit supplies live rooms.
+The browser does not need a build step or a frontend framework.
+
+Coverage note: there are 70 Git-tracked project files plus local-only
+.env/dev-secret.html files. Authored source, configuration, SQL, tests, and
+named static assets are inventoried below. node_modules/, .netlify/, .git/, and
+local/generated runtime files are not project source and are not described
+file-by-file. The local .env was deliberately not read or copied; use
+.env.example for variable names. downloads/ and Output/ are currently empty.
+photos/ contains the six listed image assets. This file is a project map, not a
+backup of every source line, binary, secret, or third-party dependency.
+
+TECH STACK AND HOW TO RUN
+------------------------
+- Runtime: Node.js >= 20; native JavaScript ES modules.
+- Browser UI: individual HTML documents with inline page scripts, plus shared
+  vanilla JavaScript; no SPA framework or frontend bundler.
+- Hosting: Netlify static publish at repository root and Netlify Functions in
+  netlify/functions.
+- Data/auth: Supabase PostgreSQL REST/Storage, accessed by server functions
+  using server-only service credentials where privileged operations are needed.
+- Media: Supabase Storage for photos/thumbnails; private Backblaze B2 S3 storage
+  for videos; Supabase Edge Function signs upload/playback URLs.
+- Meetings: LiveKit server SDK in Functions and livekit-client in meeting.html.
+- Notifications: Web Push with VAPID keys and a scheduled Netlify Function.
+- Tests: Node's built-in test runner.
+
+Commands from package.json:
+  npm run dev          Local HTTP server at 127.0.0.1:8888 by default
+  npm test             Run test/*.test.js with node --test
+  npm run build        Runs predeploy safety checks; no frontend compilation
+  npm run predeploy    Ensure dev-secret.html and .env remain local-only
+  npm run test:livekit Check configured LiveKit credentials/API connectivity
+  npm run push:check   Check VAPID/Supabase push configuration and table access
+  npm run vapid:generate Generate missing local VAPID values in ignored .env
+  npm run b2:cors      Inspect B2 CORS settings (append -- --apply to update)
+
+For local development, create .env from .env.example, set the required
+credentials, then run npm run dev. The custom dev server serves static files
+and selected Functions. Netlify CLI is not required for this server. The
+deployed build uses Netlify's own Functions runtime and configured environment.
+
+APPLICATION MAP
+---------------
+Public and member-facing pages:
+- / or index.html: home page, navigation and featured family information;
+  fetches latest photo/video uploads, current contribution event, and live
+  meeting status. Includes latest-upload browsing and meeting/event highlights.
+- about.html: organization and member guide, with navigation to the gallery and
+  meeting experience.
+- contact.html: support/contact form. Posts name, optional reply email, message,
+  and a honeypot field to the contact-submit Function.
+- contributions.html: active event details and treasurer contact; members can
+  submit an MTN Rwanda payment claim, open/copy the MTN dial code, and post
+  public event comments. Payment claims remain pending until verified.
+- store.html: gallery browser for grouped photos and videos, sorting/view
+  controls, media preview/navigation/download, and manager-only upload/meeting
+  controls. Photos upload to Supabase Storage; videos go directly to B2 via a
+  short-lived signed URL, with metadata saved to Supabase.
+- login.html: records a visitor/member profile in browser storage, offers
+  Umukomite sign-in, registers the browser device, and optionally enrolls the
+  device in quarterly push reminders. A successful manager login stores a
+  signed manager session in sessionStorage and routes to the manager tools.
+- meeting.html: joins a LiveKit room; supports microphone, camera, screen
+  sharing, participant media rendering, and leaving. Server-minted room tokens
+  are required and device/site checks are applied before joining.
+- 404.html: branded not-found page.
+
+Privileged/local tools:
+- umukomite.html: Umukomite operations dashboard. Manages gallery uploads and
+  deletion, creates/updates the active contribution event, verifies/rejects
+  payments using the event Treasurer Approval PIN, views the approved ledger,
+  requests treasurer phone changes, monitors/moderates LiveKit participants,
+  and views recent login activity. Requires manager session.
+- manager.html: manager-only contact inbox with paginated listing, refresh, and
+  mark-read action.
+- dev-secret.html: local developer console for site settings, ledger overrides,
+  event PIN/photo maintenance, phone-change requests, and device block/meeting
+  bans. It is intentionally ignored by Git and force-routed to 404 on Netlify;
+  it is not the regular manager dashboard. On the local development server,
+  it signs in automatically without a browser password prompt.
+
+SHARED BROWSER BEHAVIOR
+-----------------------
+- guard.js: generates/persists a browser device UUID, obtains/refreshes a
+  signed device token, and checks server-side pause/block/meeting-ban status.
+  Sensitive pages (meeting, Umukomite, inbox) stay covered by a verification
+  screen until access is checked; other pages can remain readable with a
+  warning if a check fails. A short-lived sessionStorage cache avoids repeated
+  checks. The WhatsApp link is populated from the server setting.
+  Also exposes window.withButtonLoading for accessible pending button states.
+- ledger-actions.js: reusable approved-ledger interaction UI. Adds manual
+  payments and allows removal through a desktop context menu or mobile
+  long-press; callers supply authenticated API actions and PIN policy.
+- treasurer-lightbox.js: keyboard-accessible photo modal showing the treasurer
+  photo/name/phone; event pages opt into it for valid HTTPS photo URLs.
+- pwa.js: registers sw.js and provides a local site-visit reminder when push
+  reminders are not enabled.
+- sw.js: caches a shell and static assets, uses network-first navigation with
+  offline fallbacks, excludes API/function requests from caching, and displays/
+  routes push notifications.
+
+Authentication/session state is distinct:
+- Umukomite session: signed server-generated token, held in sessionStorage as
+  dtm_manager_session; expires after eight hours.
+- Device identity/token: browser localStorage dtf_device_id and
+  dtf_device_token; token is HMAC-signed and expires after 30 days.
+- Display name/profile and some login/gallery state use localStorage.
+- Developer authorization is a separate short-lived HMAC token; the initial
+  developer key is local-only and must never be configured in Netlify. The
+  local dev server injects that key only for developer-login requests made
+  with its exact 127.0.0.1 origin; the key stays server-side in .env.
+
+BACKEND API AND DATA FLOWS
+--------------------------
+Netlify Functions are normally called as /.netlify/functions/<function-name>.
+All API handlers validate methods/input and return JSON. Privileged database
+calls are made server-side; never put service-role, LiveKit, VAPID private, or
+B2 application secrets in browser code.
+
+Contact:
+- contact-submit (POST): validates a JSON form, trims/control-character
+  handling, length/email limits, and accepts a filled companyWebsite honeypot
+  without storing it. Inserts into contact_messages through Supabase REST.
+- contact-messages (POST): requires a valid manager session. action=list returns
+  up to 50 messages with offset/hasMore; action=mark-read sets read_at.
+- manager-login (POST): checks the password in Supabase site_settings first,
+  then falls back to UMUKOMITE_PASSWORD if no saved setting exists. Uses
+  timing-safe comparison and issues the signed eight-hour manager session.
+- manager-session.mjs creates/verifies the HMAC-signed session and enforces a
+  32-character minimum MANAGER_SESSION_SECRET.
+
+Contributions:
+- contributions (GET): returns active event, public-safe fields, event
+  comments, and a validated WhatsApp link. PIN hash/salt are never returned.
+- contributions (POST): public actions submit-payment and comment; manager
+  actions require a manager session. Actions include save-event, close-event,
+  list-admin, manual_add_payment, delete_payment, approve-payment,
+  reject-payment, and request-phone-change. A per-event salted scrypt PIN is
+  required for treasurer-controlled approval, rejection, close, manual entry,
+  and approved-payment deletion.
+- contributions-api.mjs centralizes Supabase REST access, string cleaning,
+  pause checks, manager/device verification, ledger totals, PIN hashing/
+  verification, and upload of compressed JPEG/WebP treasurer photos.
+
+Site/device management:
+- site-admin (GET/POST): public status lookup; device registration and signed
+  device token issuance; developer-login; manager-state; developer ledger,
+  payment/event/PIN/photo overrides, device list/block/meeting-ban, site pause,
+  WhatsApp URL/password settings, and treasurer phone-change approval. Developer
+  actions require a short-lived signed developer token after key exchange.
+- Device token signature binds device UUID and expiry, using
+  DEVICE_TOKEN_SECRET. Site pause and device block checks are used by guarded
+  pages and LiveKit token issuance.
+
+Gallery and media:
+- Supabase Edge Function get-upload-url (POST): action=upload validates media
+  metadata (video <=5 GB, title/group) and returns a B2 PUT signed URL that
+  expires in 15 minutes plus generated videos/<uuid> key. action=watch validates
+  the key and returns a private B2 GET URL expiring in four hours.
+- gallery-media-delete (POST): manager-session protected; processes up to 50
+  photo or video IDs. Photos remove the Storage object/thumbnail and database
+  row. Videos remove all matching B2 versions (bounded paging), optional
+  Supabase thumbnail, then metadata. Partial success is reported per item.
+- Browser gallery flows write metadata to Supabase photos/videos tables.
+  Duplicate detection uses file hashes; photo uploads use Supabase Storage,
+  while video bytes use B2. Groups are based on group_title.
+
+Live meetings:
+- livekit-token (GET): reports whether the server is configured (not the secret).
+  (POST): validates device token and state, requires manager session for
+  Umukomite role, then issues a 10-minute token scoped to configured room with
+  publish/subscribe permissions.
+- livekit-status (GET): reports whether the configured room has participants;
+  response is briefly cached.
+- livekit-moderate (POST): requires manager session; action=list gives
+  participants and role/removal flags; action=remove can remove Umufamiliye only.
+  moderation-policy.mjs treats unknown/legacy roles as protected.
+
+Push reminders:
+- push-config (GET): returns only VAPID public key.
+- push-subscribe (POST): validates an HTTPS browser endpoint and saves or
+  refreshes subscription with next_notification_at three calendar months ahead.
+- push-unsubscribe (POST): deletes subscription by HTTPS endpoint.
+- send-quarterly-reminders: scheduled daily at 14:00 UTC; selects up to 100 due
+  records, sends in small concurrent batches, advances each successful
+  subscription by three calendar months, and removes expired 404/410 endpoints.
+- push-utils.mjs holds Supabase REST, JSON response, and calendar-month helpers.
+
+DATABASE AND EXTERNAL SERVICES
+------------------------------
+Supabase tables represented/used by the project:
+- contact_messages: public form submissions, manager read state; RLS enabled,
+  no anon/authenticated table access, service role only.
+- contribution_events: event details, target, treasurer info, active flag, PIN
+  hash/salt. Partial unique index permits one active event.
+- contribution_payments: claimed and verified amounts, status pending/approved/
+  rejected, verification attribution; linked to event.
+- contribution_comments: public event discussion, linked to event.
+- treasurer_change_requests: manager-submitted phone change requests and status.
+- site_settings: key/value JSON settings for pause, WhatsApp URL, manager
+  password. Server-side access is used.
+- device_registry: device UUID/name/role/last-seen, website block and meeting ban.
+- push_subscriptions: browser subscription and notification schedule; service
+  role only.
+- photos and videos: existing gallery metadata tables. videos.sql defines/
+  migrates videos with title, group_title, B2 file_key, optional file_hash and
+  thumbnail_path. The photo table/storage bucket base schema is not created by
+  the SQL files in this repository; it must already exist and match browser/
+  function expectations. gallery-groups.sql migrates group_title for both.
+
+Storage:
+- Supabase Storage bucket photos holds public gallery photos, generated photo
+  thumbnails, and video thumbnail images.
+- Supabase Storage bucket treasurer-photos is created/configured public by the
+  server helper when needed; only compressed JPEG/WebP up to 512 KB are accepted.
+- Backblaze B2 bucket stores private videos under videos/. B2 CORS permits
+  browser S3 uploads/downloads from local development and HTTPS origins.
+- Video metadata (including B2 key) stays in Supabase; signed URLs mediate
+  actual private video upload/playback.
+
+External runtime services/libraries:
+- Netlify static hosting, Functions, and scheduled Functions.
+- Supabase hosted Postgres/REST, Storage, and Edge Functions.
+- LiveKit Cloud/service for room tokens, status, and moderation.
+- Backblaze B2 S3-compatible video object storage.
+- Web Push VAPID implementation via web-push.
+- Browser CDN modules: Supabase JS v2, LiveKit client, and Google Analytics.
+- package.json server dependencies: livekit-server-sdk and web-push.
+- Supabase Edge Function imports AWS S3 signing modules from Deno npm specifiers.
+
+CONFIGURATION AND SECRETS
+-------------------------
+.env.example lists names/placeholders only; it is safe to use as the setup
+checklist. .env and dev-secret.html are ignored local-only files. Never send
+their contents to an AI or commit them. Configure production credentials in the
+appropriate Netlify or Supabase secret store.
+
+Variables documented by .env.example:
+- Supabase server: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY.
+- Manager/device/site: UMUKOMITE_PASSWORD, MANAGER_SESSION_SECRET,
+  DEVICE_TOKEN_SECRET. The developer console key DEV_MASTER_KEY is local-only;
+  do not configure it in Netlify.
+- Browser-facing pages (index.html, login.html, store.html, umukomite.html)
+  contain the Supabase project URL and a publishable browser key for public
+  Supabase SDK operations. These are client configuration, not substitutes for
+  server-only service credentials.
+- LiveKit: LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET, optional
+  LIVEKIT_ROOM_NAME.
+- Web Push: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT.
+- B2: B2_ENDPOINT, B2_REGION, B2_BUCKET_NAME, B2_KEY_ID, B2_APP_KEY.
+- Optional temporary B2 CORS admin credentials:
+  B2_CORS_KEY_ID and B2_CORS_APP_KEY; use only for one-time CORS setup.
+
+Set Supabase Edge secrets for get-upload-url as required by its code. Set
+Netlify Function environment variables for server APIs and for gallery deletion.
+The B2 deletion key needs listFiles and deleteFiles scoped to the videos/ prefix;
+listBuckets may be needed when its bucket ID cannot otherwise be resolved.
+Never place service-role or private credentials in HTML/JS.
+
+DEPLOYMENT AND LOCAL-ONLY SAFEGUARDS
+-----------------------------------
+- netlify.toml publishes "." and deploys netlify/functions with esbuild.
+- Netlify predeploy/build command runs npm run predeploy.
+- Redirects force /dev-secret.html and /.env to 404 and block direct
+  /netlify/* access.
+- check-local-only-files.mjs blocks deployment if .env or dev-secret.html is
+  tracked or not ignored by Git.
+- scripts/dev-server.mjs serves the static site and selected Function routes on
+  localhost; it blocks hidden paths, package manifests, and server/config
+  directories from static access. Its exact loopback origin can automatically
+  authenticate the local-only developer console using DEV_MASTER_KEY from
+  .env; other origins and deployed Functions still require developer
+  authentication.
+- Local server handles selected function routes directly; for production-like
+  integration, use Netlify's environment and function tooling.
+- .gitignore excludes .env, environment variants other than .env.example,
+  node_modules, .netlify, and dev-secret.html.
+- site.webmanifest defines install identity, scope, standalone display, colors,
+  and app icons. sw.js precaches selected pages, so update its shell list when
+  adding core offline pages.
+- robots.txt excludes login/manager/meeting/dev pages from crawler discovery;
+  sitemap.xml lists public pages. Google verification file is a static
+  ownership-verification token.
+
+DATABASE SETUP SCRIPTS
+----------------------
+Run the relevant SQL in the Supabase SQL Editor before enabling each feature:
+- supabase/contact-messages.sql: contact inbox schema, validation, indexes,
+  and service-role-only access.
+- supabase/dtm-contributions.sql: event/payment/comment/request/settings/device
+  tables, indexes, constraints, and service-role-only access.
+- supabase/videos.sql: video metadata table, migration from legacy columns,
+  public metadata select/insert policies, uniqueness and group constraints.
+- supabase/gallery-groups.sql: add/backfill group_title on photos/videos and
+  update the public video insert policy.
+- supabase/push_subscriptions.sql: private push-subscription table and index.
+- supabase/config.toml: disables JWT verification for the upload URL Edge
+  Function; the function itself validates action/input and signs B2 URLs.
+- supabase/b2-cors-rules.json: desired B2 native S3 CORS rule.
+
+FILE-BY-FILE INVENTORY
+----------------------
+Root pages and shared browser files:
+- index.html - home page, event/meeting indicators, recent uploads.
+- about.html - organization overview and user guide.
+- contact.html - contact form and submission behavior.
+- contributions.html - public event, payment claim, dialer, comments.
+- store.html - photo/video gallery, media tools, member/manager upload flows.
+- login.html - profile, manager login, device registration, push preferences.
+- meeting.html - LiveKit meeting UI and participant media controls.
+- umukomite.html - manager dashboard for contributions, gallery, meetings,
+  and login activity.
+- manager.html - manager-only contact inbox.
+- dev-secret.html - local developer console; ignored and deployment-blocked.
+- 404.html - not-found page.
+- guard.js - access guard, device registration/token, status and loading helpers.
+- ledger-actions.js - reusable manual ledger add/remove UI.
+- treasurer-lightbox.js - accessible treasurer photo lightbox.
+- pwa.js - service-worker registration and local visit reminder.
+- sw.js - app shell/static caching, offline navigation and push display/click.
+
+Netlify server code:
+- netlify/contributions-api.mjs - shared Supabase, ledger, PIN, device/pause,
+  and treasurer-photo helpers.
+- netlify/manager-session.mjs - manager token creation and verification.
+- netlify/moderation-policy.mjs - participant-role classification and safe
+  manager-removal policy.
+- netlify/push-utils.mjs - push response, Supabase REST, calendar helper.
+- netlify/functions/contact-submit.mjs - public contact form endpoint.
+- netlify/functions/contact-messages.mjs - manager inbox endpoint.
+- netlify/functions/contributions.mjs - public and manager contribution API.
+- netlify/functions/gallery-media-delete.mjs - privileged gallery deletion.
+- netlify/functions/livekit-token.mjs - configuration health and room token API.
+- netlify/functions/livekit-status.mjs - room participation status.
+- netlify/functions/livekit-moderate.mjs - participant listing/removal.
+- netlify/functions/manager-login.mjs - manager password verification/session.
+- netlify/functions/site-admin.mjs - site/device/developer admin API.
+- netlify/functions/push-config.mjs - public push key endpoint.
+- netlify/functions/push-subscribe.mjs - save/renew push subscriptions.
+- netlify/functions/push-unsubscribe.mjs - remove push subscriptions.
+- netlify/functions/send-quarterly-reminders.mjs - scheduled reminder delivery.
+
+Supabase/configuration:
+- supabase/config.toml - Edge Function JWT setting.
+- supabase/functions/get-upload-url/index.ts - B2 signed upload/playback URLs.
+- supabase/contact-messages.sql - contact-message table and grants.
+- supabase/dtm-contributions.sql - contribution, settings, and device schema.
+- supabase/videos.sql - video schema and migration/policies.
+- supabase/gallery-groups.sql - group title migration and video policy.
+- supabase/push_subscriptions.sql - private push subscription schema.
+- supabase/b2-cors-rules.json - B2 CORS desired state.
+- netlify.toml - Netlify publish, Function, redirect, and local dev config.
+- .env.example - placeholders and configuration checklist; no usable secrets.
+- .gitignore - local-only and generated exclusions.
+- package.json / package-lock.json - runtime/dependency/script metadata and lock.
+- .vscode/settings.json - workspace setting for Copilot AI features.
+
+Scripts and tests:
+- scripts/dev-server.mjs - custom local static/function server.
+- scripts/check-local-only-files.mjs - build-time local-only file gate.
+- scripts/check-livekit.mjs - LiveKit credential/API check.
+- scripts/check-push-setup.mjs - VAPID and Supabase subscription-table check.
+- scripts/generate-vapid-keys.mjs - generates missing ignored local VAPID keys.
+- scripts/configure-b2-cors.mjs - dry-run/apply B2 CORS updates while preserving
+  existing rules.
+- test/page-inline-scripts.test.js - syntax-parse inline scripts in all pages.
+- test/livekit-token.test.js - token config, role, device, block/pause checks.
+- test/manager-moderation.test.js - manager session/login and removal policy.
+- test/contributions-pin.test.js - PIN-gated contribution actions.
+- test/contact-messages.test.js - inbox manager-session requirement/listing.
+- test/manager-password-setting.test.js - developer password update/login path.
+- test/treasurer-photo.test.js - treasurer photo upload and developer replace.
+
+Static assets and discovery metadata:
+- photos/logo.png - brand logo.
+- photos/imageonindex.png - home hero/featured image.
+- photos/backonlogin.jpg, photos/backoncontact.jpg - page backgrounds.
+- photos/app-icon-192.png, photos/app-icon-512.png - PWA icons.
+- photos/apple-touch-icon.png - Apple home-screen icon.
+- site.webmanifest - installable app metadata.
+- robots.txt and sitemap.xml - crawler controls and public URL list.
+- google331ddd0866189785.html - Google site verification.
+
+TESTING AND KNOWN PROJECT BOUNDARIES
+------------------------------------
+Run npm test after changing functions or inline page scripts. The tests use
+mocked Supabase/LiveKit responses and focus on key auth, PIN, photo-upload,
+moderation, and syntax behavior. npm run build validates local-only file
+tracking/ignore rules; it does not compile or type-check all HTML/JS.
+
+Important boundaries when extending the project:
+- Static page scripts often contain direct Supabase browser SDK calls. Keep
+  browser credentials public/publishable only; privileged mutation must remain
+  behind authenticated Functions.
+- The manager session and device token solve different authorization checks;
+  protected administrative actions should validate the appropriate token
+  server-side rather than trust localStorage/sessionStorage role flags.
+- Photo table/bucket base provisioning is not included in the repository's SQL;
+  confirm the existing Supabase schema and storage policies before deploying.
+- Public contribution comments and payment claims are intentionally separate
+  from manager/treasurer verification. A claimed payment is not recorded as
+  approved income until the PIN-protected treasurer action succeeds.
+- Videos are private in B2; do not replace signed URLs with public URLs or expose
+  B2 application credentials in browser code.
+- dev-secret.html is an operationally powerful local tool. Preserve its
+  ignored/untracked status and Netlify 404 redirect.
+- This guide describes current source behavior but does not contain production
+  data, .env values, credentials, database rows, or node_modules implementation.

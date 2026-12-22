@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <link rel="stylesheet" href="/theme.css">
+    <script src="/theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="manifest" href="/site.webmanifest">
     <meta name="theme-color" content="#0d1117">
@@ -33,8 +35,8 @@
             --bg: #0d1117;
             --panel: rgba(22,27,34,0.92);
             --muted: #b9c2ca;
-            --accent: #6ee7d8;
-            --gold: #e6c989;
+            --accent: #22c55e;
+            --green-accent: #22c55e;
             --line: rgba(255,255,255,0.12);
         }
         *{box-sizing: border-box}
@@ -45,7 +47,7 @@
         .container{width:min(1100px,92%); margin:0 auto; padding:22px 0}
         nav{display:flex; justify-content:space-between; align-items:center; gap:14px; padding:10px 0}
         nav div{display:flex; flex-wrap:wrap; gap:14px}
-        nav a{color:var(--gold); text-decoration:none}
+        nav a{color:var(--green-accent); text-decoration:none}
 
         .card{background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:clamp(18px,4vw,28px); box-shadow:0 12px 30px rgba(0,0,0,0.35); backdrop-filter:blur(8px)}
         h1{margin:0 0 10px; font-size: clamp(1.4rem, 3vw, 2.2rem)}
@@ -57,7 +59,7 @@
         input:focus, textarea:focus{outline:2px solid rgba(110,231,216,.55); outline-offset:1px}
         textarea{min-height:140px}
 
-        .btn{display:inline-block; min-height:44px; padding:10px 16px; border-radius:8px; background:var(--gold); color:#17130d; font-weight:700; font-size:1rem; font-family:inherit; border:0; cursor:pointer}
+        .btn{display:inline-block; min-height:44px; padding:10px 16px; border-radius:8px; background:var(--green-accent); color:#17130d; font-weight:700; font-size:1rem; font-family:inherit; border:0; cursor:pointer}
         .btn:disabled{opacity:.65;cursor:wait}
         .form-status{min-height:1.5em;margin:2px 0 12px;color:var(--muted);font:14px/1.5 system-ui,sans-serif}
         .form-status[data-kind="success"]{color:#83e3c2}
@@ -110,7 +112,7 @@
                 </form>
 
                 <aside class="info">
-                    <h3 style="margin-top:0;color:var(--gold)">Quick help</h3>
+                    <h3 style="margin-top:0;color:var(--green-accent)">Quick help</h3>
                     <p class="muted"><strong>Photo & video upload rules</strong></p>
                     <ul class="muted">
                         <li>Only photo & video files are allowed.</li>
@@ -148,14 +150,14 @@
                     })
                 });
                 const result = await response.json().catch(() => ({}));
-                if (!response.ok) throw new Error(result.error || 'Your message could not be sent.');
+                if (!response.ok) throw window.dtfResponseError(result.error || 'Your message could not be sent.', response);
 
                 contactForm.reset();
                 formStatus.textContent = 'Thank you for contacting Drama Team Family. message is sent to abakomite team.';
                 formStatus.dataset.kind = 'success';
             } catch (error) {
                 console.error('Contact form submission failed:', error);
-                formStatus.textContent = `${error.message} Your message is still in the form. Please try again.`;
+                formStatus.textContent = `${window.formatFriendlyError(error)} Your message is still in the form. Please try again.`;
                 formStatus.dataset.kind = 'error';
             } }, 'Sending to commite...');
         });

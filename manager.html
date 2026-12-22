@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <link rel="stylesheet" href="/theme.css">
+  <script src="/theme.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#0d1117">
@@ -12,14 +14,14 @@
   <meta name="description" content="Private Drama Team Family contact message inbox.">
   <title>Contact Inbox | Drama Team Family</title>
   <style>
-    :root { color-scheme:dark; --bg:#0d1117; --panel:#161b22; --line:#303943; --text:#f3efe7; --muted:#b9c2ca; --accent:#6ee7d8; --gold:#e6c989; }
+    :root { color-scheme:dark; --bg:#0d1117; --panel:#161b22; --line:#303943; --text:#f3efe7; --muted:#b9c2ca; --accent:#22c55e; --green-accent:#22c55e; }
     * { box-sizing:border-box }
     body { margin:0; min-height:100vh; background:linear-gradient(145deg,#0b1716,#111827 65%,#1a1c20); color:var(--text); font:16px system-ui,sans-serif }
     a { color:var(--accent) }
     .shell { width:min(980px,94vw); margin:0 auto; padding:24px 0 48px }
     header,.toolbar,.message-head { display:flex; align-items:center; justify-content:space-between; gap:12px }
     header { margin-bottom:18px }
-    header strong { color:var(--gold); letter-spacing:.08em; text-transform:uppercase }
+    header strong { color:var(--green-accent); letter-spacing:.08em; text-transform:uppercase }
     header nav { display:flex; align-items:center; gap:12px }
     .panel { padding:clamp(18px,4vw,32px); border:1px solid var(--line); border-radius:16px; background:rgba(22,27,34,.94); box-shadow:0 24px 60px #0005 }
     h1 { margin:0; font-size:clamp(1.6rem,4vw,2.3rem) }
@@ -35,7 +37,7 @@
     .message-list { display:grid; gap:12px }
     .empty { padding:28px 14px; border:1px dashed var(--line); border-radius:12px; color:var(--muted); text-align:center }
     .message-card { padding:16px; border:1px solid var(--line); border-radius:12px; background:#111820 }
-    .message-card.unread { border-color:#48765f; box-shadow:inset 3px 0 #6ee7d8 }
+    .message-card.unread { border-color:#48765f; box-shadow:inset 3px 0 #22c55e }
     .message-head { align-items:flex-start }
     .message-name { margin:0; overflow-wrap:anywhere; font-size:1.05rem }
     .message-date { flex:0 0 auto; color:var(--muted); font-size:.8rem; text-align:right }
@@ -97,7 +99,7 @@
     });
 
     function setStatus(message, kind = '') {
-      statusEl.textContent = message;
+      statusEl.textContent = kind === 'error' && window.formatFriendlyError ? window.formatFriendlyError(message) : message;
       statusEl.dataset.kind = kind;
     }
 
@@ -118,7 +120,7 @@
         }
         window.location.replace('login.html?role=umukomite');
       }
-      if (!response.ok) throw new Error(result.error || 'Could not access the contact inbox.');
+      if (!response.ok) throw window.dtfResponseError(result.error || 'Could not access the contact inbox.', response);
       return result;
     }
 

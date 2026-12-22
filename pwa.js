@@ -5,17 +5,17 @@ let installGuide;
 const installStyle = document.createElement('style');
 installStyle.textContent = `
   [data-pwa-install][hidden] { display: none !important; }
-  #dtmInstallGuide { width: min(92vw, 460px); max-width: 460px; max-height: min(86vh, 680px); overflow: auto; padding: 26px; border: 1px solid #79663f; border-radius: 18px; background: #151a21; color: #f3efe7; box-shadow: 0 24px 70px #000b; font: 16px/1.55 system-ui, sans-serif; }
+  #dtmInstallGuide { width: min(92vw, 460px); max-width: 460px; max-height: min(86vh, 680px); overflow: auto; padding: 26px; border: 1px solid #3b5141; border-radius: 18px; background: #151a21; color: #f3efe7; box-shadow: 0 24px 70px #000b; font: 16px/1.55 system-ui, sans-serif; }
   #dtmInstallGuide::backdrop { background: #05070bd9; backdrop-filter: blur(4px); }
-  #dtmInstallGuide h2 { margin: 0 36px 8px 0; color: #e6c989; font-size: 1.35rem; }
+  #dtmInstallGuide h2 { margin: 0 36px 8px 0; color: #22c55e; font-size: 1.35rem; }
   #dtmInstallGuide p { margin: 0 0 14px; color: #c4cbd3; }
   #dtmInstallGuide ol { margin: 0; padding-inline-start: 1.8rem; list-style-position: outside; }
   #dtmInstallGuide li { margin: 0; padding-inline-start: .3rem; line-height: 1.55; }
   #dtmInstallGuide li + li { margin-top: 12px; }
-  #dtmInstallGuide li::marker { color: #e6c989; font-weight: 800; }
+  #dtmInstallGuide li::marker { color: #22c55e; font-weight: 800; }
   #dtmInstallGuide .dtm-install-actions { display: grid; gap: 10px; margin-top: 20px; }
-  #dtmInstallGuide .dtm-install-action { display: block; width: 100%; margin: 0; padding: 12px 16px; border: 1px solid #e6c989; border-radius: 10px; background: #e6c989; color: #17130d; font: 700 1rem system-ui, sans-serif; text-align: center; text-decoration: none; cursor: pointer; }
-  #dtmInstallGuide .dtm-install-action-secondary { border-color: #79663f; background: rgba(230, 201, 137, .1); color: #f4ddb0; }
+  #dtmInstallGuide .dtm-install-action { display: block; width: 100%; margin: 0; padding: 12px 16px; border: 1px solid #22c55e; border-radius: 10px; background: #22c55e; color: #17130d; font: 700 1rem system-ui, sans-serif; text-align: center; text-decoration: none; cursor: pointer; }
+  #dtmInstallGuide .dtm-install-action-secondary { border-color: #3b5141; background: rgba(34, 197, 94, .1); color: #86efac; }
   #dtmInstallGuide .dtm-install-close { margin-top: 14px; border: 0; background: transparent; color: #c4cbd3; text-decoration: underline; text-underline-offset: 3px; }
 `;
 (document.head || document.documentElement).append(installStyle);

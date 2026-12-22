@@ -2,20 +2,20 @@
   const style = document.createElement('style');
   style.textContent = `
     .treasurer-photo-trigger[data-photo-url]{cursor:pointer;transition:box-shadow .18s ease,transform .18s ease}
-    .treasurer-photo-trigger[data-photo-url]:hover,.treasurer-photo-trigger[data-photo-url]:focus-visible{box-shadow:0 0 0 4px rgba(230,201,137,.58);transform:scale(1.035);outline:none}
-    .treasurer-photo-trigger[data-photo-url]::after{content:'↗';position:absolute;right:0;bottom:0;display:grid;width:20px;height:20px;place-items:center;border:1px solid #e6c989;border-radius:50%;background:#161b22;color:#e6c989;font:700 12px/1 system-ui,sans-serif;pointer-events:none}
+    .treasurer-photo-trigger[data-photo-url]:hover,.treasurer-photo-trigger[data-photo-url]:focus-visible{box-shadow:0 0 0 4px rgba(34,197,94,.58);transform:scale(1.035);outline:none}
+    .treasurer-photo-trigger[data-photo-url]::after{content:'↗';position:absolute;right:0;bottom:0;display:grid;width:20px;height:20px;place-items:center;border:1px solid #22c55e;border-radius:50%;background:#161b22;color:#22c55e;font:700 12px/1 system-ui,sans-serif;pointer-events:none}
     .treasurer-photo-lightbox{position:fixed;inset:0;z-index:2147483000;display:none;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;place-items:center;overflow:auto;border:0;background:transparent;color:#f3efe7;padding:20px}
     .treasurer-photo-lightbox[open]{display:grid}
     .treasurer-photo-lightbox[hidden]{display:none!important}
     .treasurer-photo-lightbox::backdrop{background:rgba(5,8,12,.88);backdrop-filter:blur(7px)}
-    .treasurer-photo-lightbox-content{position:relative;display:grid;justify-items:center;gap:14px;width:min(96vw,900px);padding:12px 12px 18px;border:1px solid rgba(230,201,137,.35);border-radius:18px;background:#111820;box-shadow:0 26px 80px #000b;text-align:center}
-    .treasurer-photo-lightbox-image{display:block;width:auto;height:auto;max-width:90vw;max-height:75vh;max-height:75dvh;border:2px solid #e6c989;border-radius:14px;object-fit:contain;background:#0d1117}
+    .treasurer-photo-lightbox-content{position:relative;display:grid;justify-items:center;gap:14px;width:min(96vw,900px);padding:12px 12px 18px;border:1px solid rgba(34,197,94,.35);border-radius:18px;background:#111820;box-shadow:0 26px 80px #000b;text-align:center}
+    .treasurer-photo-lightbox-image{display:block;width:auto;height:auto;max-width:90vw;max-height:75vh;max-height:75dvh;border:2px solid #22c55e;border-radius:14px;object-fit:contain;background:#0d1117}
     .treasurer-photo-lightbox-details{display:grid;gap:4px;padding:0 42px;color:#f3efe7;font:15px/1.45 system-ui,sans-serif}
-    .treasurer-photo-lightbox-name{font-size:1.1rem;font-weight:750;color:#e6c989;overflow-wrap:anywhere}
+    .treasurer-photo-lightbox-name{font-size:1.1rem;font-weight:750;color:#22c55e;overflow-wrap:anywhere}
     .treasurer-photo-lightbox-phone{color:#d5dbe1;overflow-wrap:anywhere}
     .treasurer-photo-lightbox-verified{color:#83e3c2;font-size:.82rem}
-    .treasurer-photo-lightbox-close{position:absolute;top:18px;right:18px;z-index:1;display:grid;width:42px;height:42px;place-items:center;border:1px solid #e6c989;border-radius:50%;background:#161b22;color:#f3efe7;font:32px/1 system-ui,sans-serif;cursor:pointer}
-    .treasurer-photo-lightbox-close:hover,.treasurer-photo-lightbox-close:focus-visible{background:#27313b;color:#e6c989;outline:2px solid #e6c989;outline-offset:2px}
+    .treasurer-photo-lightbox-close{position:absolute;top:18px;right:18px;z-index:1;display:grid;width:42px;height:42px;place-items:center;border:1px solid #22c55e;border-radius:50%;background:#161b22;color:#f3efe7;font:32px/1 system-ui,sans-serif;cursor:pointer}
+    .treasurer-photo-lightbox-close:hover,.treasurer-photo-lightbox-close:focus-visible{background:#27313b;color:#22c55e;outline:2px solid #22c55e;outline-offset:2px}
     .treasurer-photo-lightbox-close svg,.treasurer-photo-lightbox-close symbol{pointer-events:none}
     @media(max-width:540px){.treasurer-photo-lightbox{padding:10px}.treasurer-photo-lightbox-content{width:100%;gap:11px;padding:8px 8px 14px}.treasurer-photo-lightbox-image{max-width:90vw;max-height:75vh;max-height:75dvh}.treasurer-photo-lightbox-close{top:14px;right:14px;width:38px;height:38px}}
     @media(prefers-reduced-motion:reduce){.treasurer-photo-trigger[data-photo-url]{transition:none}}

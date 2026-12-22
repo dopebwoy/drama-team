@@ -18,8 +18,8 @@ When working on this project, treat the current source code and configuration as
 
 CURRENT PROJECT OVERVIEW
 
-Last refreshed: 2026-12-04
-Scope: store file-input photo preparation wiring, cross-page photo upload execution and stop/progress UI, IndexedDB failure recovery, whole-group rename controls, store asset caching, low-RAM gallery behavior, access checks, and meeting reactions. Final local verification results are recorded under Current Checkup Notes. No live deployment or external service checks were run.
+Last refreshed: 2026-12-21
+Scope: refreshed project context against the current workspace and pushed commit 015fabb. Inspected the changed development server, its local developer-login regression test, sitemap, VS Code extension recommendations, project reference, current tracked-file inventory, and relevant existing site documentation. This was a focused context refresh, not a full application audit. No tests, deployment, migrations, or live external-service checks were run.
 
 PROJECT PURPOSE AND TECHNOLOGY
 
@@ -104,7 +104,14 @@ TOOLS, DEPLOYMENT, AND PROJECT CONFIGURATION
 - .env.example: documents required server configuration categories for Supabase, LiveKit, manager sessions, local developer tools, VAPID push, and Backblaze B2. Actual secret values belong only in private environment configuration.
 - .gitignore: excludes local secrets, the local developer console, generated folders, and installer downloads.
 - siteinfo.txt: this living project overview and reusable AI instruction for future full scans and refreshes.
-- scripts/dev-server.mjs: starts local Netlify development.
+- projectinfo.txt: a detailed project reference generated 2026-12-14; treat
+  source and this living siteinfo.txt as authoritative when details differ.
+- scripts/dev-server.mjs: local static/function server. For the exact
+  `http://127.0.0.1:<port>` origin only, it adds `DEV_MASTER_KEY` from the
+  server environment to a `site-admin` developer-login request when the
+  request body does not already contain a developer key. Requests from other
+  origins do not receive this injection. The server reports its actual bound
+  port, including when `PORT=0` is used for an ephemeral port.
 - scripts/check-local-only-files.mjs: checks local-only files before deployment.
 - scripts/check-livekit.mjs and scripts/check-push-setup.mjs: integration setup checks.
 - scripts/configure-b2-cors.mjs: configures B2 CORS.
@@ -114,6 +121,7 @@ TOOLS, DEPLOYMENT, AND PROJECT CONFIGURATION
 - site.webmanifest: install identity, icons, display settings, and colors for the PWA.
 - robots.txt and sitemap.xml: crawler rules and public page URLs.
 - .vscode/settings.json: workspace editor setting.
+- .vscode/extensions.json: recommends the `openai.chatgpt` VS Code extension.
 - .well-known/README.txt: explains Android Digital Asset Links setup.
 - .well-known/assetlinks.json: currently an empty array placeholder; Android App Links verification needs the real app package and signing certificate statement.
 
@@ -128,9 +136,20 @@ IMAGES AND LOCAL INSTALLER ARTIFACTS
 
 AUTOMATED TESTS
 
-Node tests are in test/: app-download.test.js, contact-messages.test.js, contributions-pin.test.js, deleted-media-archive.test.js, gallery-group-rename.test.js, livekit-moderate.test.js, livekit-token.test.js, manager-moderation.test.js, manager-name-update.test.js, manager-password-setting.test.js, meeting-chat.test.js, meeting-float.test.js, meeting-media.test.js, meeting-nav-status.test.js, meeting-rejoin.test.js, meeting-scheduler.test.js, page-inline-scripts.test.js, pwa-downloads.test.js, pwa-install.test.js, and treasurer-photo.test.js. They cover downloads, contact inbox, contribution approvals, deleted-media archival, manager-authorized gallery renames and upload handling, file-input helper wiring and deferred load ordering, cross-page upload runner inclusion and caching, meeting tokens/chat/moderation/scheduling/UI, manager sessions, PWA behavior, inline scripts, and treasurer photos.
+Node tests are in test/: app-download.test.js, contact-messages.test.js, contributions-pin.test.js, deleted-media-archive.test.js, gallery-group-rename.test.js, livekit-moderate.test.js, livekit-token.test.js, manager-moderation.test.js, manager-name-update.test.js, manager-password-setting.test.js, meeting-chat.test.js, meeting-float.test.js, meeting-media.test.js, meeting-nav-status.test.js, meeting-rejoin.test.js, meeting-scheduler.test.js, page-inline-scripts.test.js, pwa-downloads.test.js, pwa-install.test.js, and treasurer-photo.test.js. They cover downloads, contact inbox, contribution approvals, deleted-media archival, manager-authorized gallery renames and upload handling, file-input helper wiring and deferred load ordering, cross-page upload runner inclusion and caching, meeting tokens/chat/moderation/scheduling/UI, manager sessions, PWA behavior, inline scripts, and treasurer photos. The additional `test/dev-secret-local-auth.test.js` verifies that only an exact loopback-origin developer-login request receives local key injection.
 
 CURRENT CHECKUP NOTES
+
+- 2026-12-21: Refreshed this document against the current workspace and
+  pushed commit 015fabb. Confirmed the local developer console receives its
+  key only through the loopback development server's exact-origin login path;
+  reviewed its regression test for local success and foreign-origin rejection.
+  Added projectinfo.txt and the VS Code extension recommendation to the file
+  inventory. The current sitemap lists `/`, `login.html`, `about.html`,
+  `contact.html`, `contributions.html`, and `terms.html`; it currently omits
+  `store.html` even though that page exists. This was a focused context refresh,
+  so tests and deployment were not run. Hosted behavior and external-service
+  configuration were not checked.
 
 - 2026-12-04: Added a shared cross-page photo upload coordinator and SharedWorker uploader, included on store, contributions, meeting, about, contact, Umukomite, login, and manager pages. The worker runs a bounded four-worker mobile/low-memory or five-worker desktop pool, broadcasts aggregate transfer progress and `X/Y uploaded` counts, and uses renewable IndexedDB item leases plus a runner lock to avoid duplicate claims across tabs. Other pages show a compact floating progress pill; the store keeps progress in its status bar. Stop aborts active XHR and metadata requests, clears pending queue records in small batches while preserving failed records, and releases Wake Lock. Completion and stop counts display for 2.5 seconds before the progress UI clears; persistent failed-item actions remain available separately. The service worker caches both scripts in shell cache v9 and retains its Background Sync fallback. The store blocks starting another file batch while one is active so progress totals stay stable. Restored the missing `preparePhotoQueueItem` function in store.js so both the main upload control and group Add images path can compress, thumbnail, hash, and enqueue selected photos. Added a regression test that checks every local function dependency in the file-input handler and confirms deferred script order in store.html. Verification: `node --test` passed 112 tests with 0 failures; `git diff --check` passed. SharedWorker behavior was covered by source assertions and syntax checks, but a live browser navigation test and real low-RAM device test were not run. No deployment, migration, or live external-service check was run.
 - Earlier on 2026-12-04: Store styles and page logic are separate cacheable `store.css` and deferred `store.js` assets; service-worker shell cache was v8. Store and Umukomite galleries initially render five cards per group and append more only on request; previews use lazy loading and async decoding, and mobile card effects are simplified. `guard.js` keeps cached pages responsive while checking site/device access asynchronously and suppresses timeout warnings when cached access is valid. Photo uploads retain resize/compression, a four-worker mobile/low-memory or five-worker desktop pool, monotonic aggregate XHR progress, batch-level gallery rendering, and persistent IndexedDB auto-resume. Photo files now use clean `.jpg` names with `image/jpeg`; failed HTTP 400/403 or recognized policy/validation queue records are excluded from automatic retries and surfaced with Retry failed / Clear failed actions. The service worker follows the same failed-item rules. Every gallery group has a `⋮` menu for Add images and Rename. Renames require a signed manager session and use a service-role-only SQL function to update matching photo and video group titles together; apply `supabase/gallery-groups.sql` to enable it. Meeting reactions remain generated from the allowed-reaction list and anchored to the local participant tile. Repository SQL has no photo table or `storage.objects` policy definitions, so the deployed Supabase policies were not verified and remain an external setup dependency. At that earlier checkpoint `node --test` passed 110 tests; `git diff --check` was clean. No migration, deployment, or live service check was run.

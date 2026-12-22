@@ -103,7 +103,7 @@
         ? `${message.uploaded || 0}/${message.total} uploaded · stopped`
         : 'Upload stopped · pending photos cleared';
     } else if (message.phase === 'error') {
-      text.textContent = message.message || 'Photo upload needs attention.';
+      text.textContent = window.formatFriendlyError?.(message.message) || message.message || 'Photo upload needs attention.';
     } else {
       text.textContent = `${message.uploaded || 0}/${message.total || 0} uploaded · ${Number(message.percent) || 0}%`;
       if (message.message) text.textContent += ` · ${message.message}`;
@@ -131,7 +131,7 @@
         ? `${message.uploaded || 0}/${message.total} uploaded · stopped`
         : 'Upload stopped · pending photos cleared';
     } else if (message.phase === 'error') {
-      text.textContent = message.message || 'Photo upload needs attention.';
+      text.textContent = window.formatFriendlyError?.(message.message) || message.message || 'Photo upload needs attention.';
     } else {
       text.textContent = `${message.uploaded || 0}/${message.total || 0} uploaded · ${Number(message.percent) || 0}%`;
       if (message.message) text.textContent += ` · ${message.message}`;

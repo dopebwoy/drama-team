@@ -3,6 +3,8 @@
 
 <head>
   <meta charset="utf-8">
+  <link rel="stylesheet" href="/theme.css">
+  <script src="/theme.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <link rel="manifest" href="/site.webmanifest">
@@ -22,8 +24,8 @@
       --line: #303943;
       --text: #f3efe7;
       --muted: #b9c2ca;
-      --accent: #6ee7d8;
-      --gold: #e6c989;
+      --accent: #22c55e;
+      --green-accent: #22c55e;
     }
 
     * {
@@ -65,7 +67,7 @@
     }
 
     header strong {
-      color: var(--gold);
+      color: var(--green-accent);
       letter-spacing: .08em;
       text-transform: uppercase
     }
@@ -118,7 +120,7 @@
 
     button {
       color: #111;
-      background: var(--gold);
+      background: var(--green-accent);
       border: 0;
       font-weight: 700;
       cursor: pointer
@@ -148,7 +150,7 @@
 
     .meeting-leaders-title {
       flex: 0 0 auto;
-      color: var(--gold);
+      color: var(--green-accent);
       font-size: .82rem;
       font-weight: 800;
       letter-spacing: .06em;
@@ -213,7 +215,7 @@
     }
 
     .meeting-pause-overlay strong {
-      color: var(--gold);
+      color: var(--green-accent);
       font-size: clamp(1.35rem, 4vw, 2rem)
     }
 
@@ -260,17 +262,17 @@
     .participant.is-featured {
       grid-column: span 2;
       grid-row: span 2;
-      border-color: #6ee7d8;
-      box-shadow: 0 0 0 1px #6ee7d866
+      border-color: #22c55e;
+      box-shadow: 0 0 0 1px #22c55e66
     }
 
     .participant.is-speaking {
-      border-color: #8ceadd;
-      box-shadow: 0 0 0 1px #6ee7d844, 0 0 12px #6ee7d822
+      border-color: #4ade80;
+      box-shadow: 0 0 0 1px #22c55e44, 0 0 12px #22c55e22
     }
 
     .participant.is-featured.is-speaking {
-      box-shadow: 0 0 0 1px #6ee7d866, 0 0 12px #6ee7d822
+      box-shadow: 0 0 0 1px #22c55e66, 0 0 12px #22c55e22
     }
 
     .participant-spotlight {
@@ -287,7 +289,7 @@
     }
 
     .participant-spotlight:focus-visible {
-      outline: 2px solid var(--gold);
+      outline: 2px solid var(--green-accent);
       outline-offset: -3px
     }
 
@@ -323,9 +325,9 @@
       right: 8px;
       z-index: 6;
       padding: 7px 10px;
-      border: 1px solid #c5a75d;
-      background: #171912ed;
-      color: #ffe3a1;
+      border: 1px solid #22c55e;
+      background: #111d15ed;
+      color: #bbf7d0;
       font-size: .78rem;
       line-height: 1.2;
       white-space: nowrap
@@ -349,10 +351,10 @@
       width: 27px;
       height: 27px;
       padding: 2px;
-      border: 1px solid #8a7134;
+      border: 1px solid #166534;
       border-radius: 999px;
-      background: #332a17;
-      color: #ffe4a0;
+      background: #14271b;
+      color: #bbf7d0;
       font-size: 1rem;
       font-weight: 800;
       white-space: nowrap
@@ -367,10 +369,10 @@
       width: 27px;
       height: 27px;
       padding: 2px;
-      border: 1px solid #a98f50;
+      border: 1px solid #22c55e;
       border-radius: 50%;
-      background: #272217;
-      color: #fff0c5;
+      background: #18251c;
+      color: #bbf7d0;
       font-size: .78rem;
       line-height: 1;
       pointer-events: auto
@@ -399,7 +401,7 @@
     }
 
     .spotlight-moderation button:focus-visible {
-      outline: 2px solid var(--gold);
+      outline: 2px solid var(--green-accent);
       outline-offset: 2px
     }
 
@@ -467,7 +469,7 @@
 
     .reaction-picker button:focus-visible,
     .lower-raised-hand:focus-visible {
-      outline: 2px solid var(--gold);
+      outline: 2px solid var(--green-accent);
       outline-offset: 2px
     }
 
@@ -484,10 +486,10 @@
     .meeting-toast {
       margin: 0;
       padding: 9px 12px;
-      border: 1px solid #867344;
+      border: 1px solid #166534;
       border-radius: 9px;
-      background: #282316;
-      color: #ffe6aa;
+      background: #18251c;
+      color: #bbf7d0;
       font-size: .9rem;
       line-height: 1.4;
       overflow-wrap: anywhere;
@@ -643,10 +645,10 @@
       min-width: 0;
       margin: 0 0 14px;
       padding: 10px 12px;
-      border: 1px solid #66552f;
+      border: 1px solid #166534;
       border-radius: 10px;
-      background: #211d14;
-      color: var(--gold);
+      background: #152018;
+      color: var(--green-accent);
       line-height: 1.45;
       overflow-wrap: anywhere;
     }
@@ -696,7 +698,7 @@
 
     .meeting-chat-heading h2 {
       margin: 2px 0 0;
-      color: var(--gold);
+      color: var(--green-accent);
       font-size: 1.2rem;
     }
 
@@ -757,8 +759,8 @@
     .chat-manager-badge {
       padding: 2px 6px;
       border-radius: 999px;
-      background: #54431f;
-      color: #ffe3a1;
+      background: #15803d;
+      color: #bbf7d0;
       font-size: .68rem;
       font-weight: 800;
     }
@@ -872,7 +874,7 @@
       .participant.is-featured,
       .participant.is-speaking,
       .participant.is-featured.is-speaking { box-shadow:none }
-      .participant.is-speaking { outline:1px solid #8ceadd; outline-offset:-1px }
+      .participant.is-speaking { outline:1px solid #4ade80; outline-offset:-1px }
       .reaction-picker { box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none }
     }
   </style>
@@ -1225,12 +1227,12 @@
         });
         const result = await response.json().catch(() => ({}));
         if (response.status === 401 && joinedAsUmukomite) window.dtmManagerSessionRejected?.();
-        if (!response.ok) throw new Error(result.error || 'Message could not be sent.');
+        if (!response.ok) throw window.dtfResponseError(result.error || 'Message could not be sent.', response);
         chatInput.value = '';
         chatStatusEl.textContent = '';
         if (result.message) renderChatMessage(result.message);
       } catch (error) {
-        chatStatusEl.textContent = error.message || 'Message could not be sent.';
+        chatStatusEl.textContent = window.formatFriendlyError(error) || 'Message could not be sent.';
       } finally {
         chatSendButton.disabled = false;
         chatInput.focus();
@@ -1243,7 +1245,7 @@
     } catch { /* The name is optional; malformed saved browser data is ignored. */ }
 
     function setStatus(message, kind = '') {
-      statusEl.textContent = message;
+      statusEl.textContent = kind === 'error' && window.formatFriendlyError ? window.formatFriendlyError(message) : message;
       statusEl.dataset.kind = kind;
     }
 
@@ -1301,7 +1303,7 @@
           }), cache: 'no-store'
         });
         const state = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(state.error || 'Could not check meeting controls.');
+        if (!response.ok) throw window.dtfResponseError(state.error || 'Could not check meeting controls.', response);
         const wasKnown = controlStateKnown;
         const wasPaused = meetingPaused;
         canControlMeeting = state.canControl === true;
@@ -1335,7 +1337,7 @@
           }), cache: 'no-store'
         });
         const result = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(result.error || 'Could not change meeting status.');
+        if (!response.ok) throw window.dtfResponseError(result.error || 'Could not change meeting status.', response);
         applyMeetingPauseState(result.meetingPaused === true, result.pauseChangedBy, result.pauseUpdatedAt);
       } catch (error) {
         setStatus(error.message || 'Could not change meeting status.', 'error');
@@ -1875,7 +1877,7 @@
         });
         const result = await response.json().catch(() => ({}));
         if (response.status === 401) window.dtmManagerSessionRejected?.();
-        if (!response.ok) throw new Error(result.error || 'Could not manage this meeting participant.');
+        if (!response.ok) throw window.dtfResponseError(result.error || 'Could not manage this meeting participant.', response);
         removalSucceeded = action === 'remove';
         addMeetingMessage(action === 'remove'
           ? `${displayName} was removed from the meeting.`
@@ -1943,7 +1945,7 @@
       try {
         const response = await fetch('/.netlify/functions/livekit-token');
         const result = await response.json();
-        if (!response.ok) throw new Error(result.message || 'LiveKit environment variables are missing.');
+        if (!response.ok) throw window.dtfResponseError(result.message || 'LiveKit environment variables are missing.', response);
         setStatus(`Ready to connect to room ☺️${result.roomName}🔛.`, 'success');
       } catch (error) {
         setStatus(`${error.message} Start the local site with "npm run dev" and set the server environment first.`, 'error');
@@ -2155,7 +2157,7 @@
           if (requestedRole === 'umukomite' && response.status === 401 && /manager sign-in/i.test(data.error || '')) {
             window.dtmManagerSessionRejected?.();
           }
-          throw new Error(data.error || 'Could not create a room token.');
+          throw window.dtfResponseError(data.error || 'Could not create a room token.', response);
         }
         if (isAutomaticRejoin && data.roomName !== rejoinState.roomName) {
           clearActiveMeetingState();

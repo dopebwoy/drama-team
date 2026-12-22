@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <link rel="stylesheet" href="/theme.css">
+    <script src="/theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="manifest" href="/site.webmanifest">
     <meta name="theme-color" content="#0d1117">
@@ -33,11 +35,11 @@
             --text: #f3efe7;
             --muted: #b9c2ca;
             --border: #303943;
-            --accent: #e6c989;
+            --accent: #22c55e;
             --danger: #8f3030;
             --danger-hover: #a94242;
             --success: #246b58;
-            --warning: #8a6500;
+            --warning: #22c55e;
             --radius: 14px;
         }
 
@@ -320,7 +322,7 @@
             align-items: center;
             gap: 10px;
             min-height: 36px;
-            color: var(--gold);
+            color: var(--green-accent);
             font-weight: 750;
             cursor: pointer;
         }
@@ -645,14 +647,14 @@
         .meeting-status { min-height: 1.4em; margin: 14px 0 10px; color: var(--muted); font: 13px system-ui, sans-serif; }
         .meeting-status[data-kind="error"] { color: #ffaaaa; }
         .meeting-status[data-kind="success"] { color: #83e3c2; }
-        .scheduled-meeting-card { min-width: 0; margin: 18px clamp(10px, 3vw, 22px) 0; padding: clamp(14px, 3vw, 18px); border: 1px solid #806b3e; border-radius: 14px; background: linear-gradient(120deg, #282316, #161b22 70%); overflow-wrap: anywhere; }
+        .scheduled-meeting-card { min-width: 0; margin: 18px clamp(10px, 3vw, 22px) 0; padding: clamp(14px, 3vw, 18px); border: 1px solid #166534; border-radius: 14px; background: linear-gradient(120deg, #18251c, #161b22 70%); overflow-wrap: anywhere; }
         .scheduled-meeting-card[hidden] { display: none !important; }
         .scheduled-meeting-card h2 { margin: 0 0 8px; color: var(--accent); }
         .scheduled-meeting-card p { margin: 5px 0; color: var(--muted); }
-        .schedule-extension-badge { display: inline-block; margin: 3px 0 8px; padding: 5px 9px; border: 1px solid #9a7630; border-radius: 99px; color: #ffe3a1; font: 700 12px system-ui,sans-serif; }
+        .schedule-extension-badge { display: inline-block; margin: 3px 0 8px; padding: 5px 9px; border: 1px solid #166534; border-radius: 99px; color: #bbf7d0; font: 700 12px system-ui,sans-serif; }
         .scheduled-meeting-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 12px; }
         .scheduled-meeting-actions > * { min-width: 0; text-align: center; }
-        #meetingSchedulerDialog { width: min(500px, calc(100vw - 28px)); padding: 0; border: 1px solid #806b3e; border-radius: 16px; background: #161b22; color: var(--text); box-shadow: 0 24px 70px #000a; }
+        #meetingSchedulerDialog { width: min(500px, calc(100vw - 28px)); padding: 0; border: 1px solid #166534; border-radius: 16px; background: #161b22; color: var(--text); box-shadow: 0 24px 70px #000a; }
         #meetingSchedulerDialog::backdrop { background: #05080dcc; }
         .meeting-scheduler-content { display: grid; gap: 13px; padding: 22px; }
         .meeting-scheduler-content h2, .meeting-scheduler-content p { margin: 0; }
@@ -682,7 +684,7 @@
         .moderation-empty { grid-column: 1 / -1; margin: 0; padding: 16px; border: 1px dashed var(--border); border-radius: 10px; color: var(--muted); text-align: center; font: 13px/1.5 system-ui, sans-serif; }
         .meeting-remove { flex: 0 0 auto; }
         .meeting-leader { flex: 0 0 auto; }
-        .meeting-leader.is-active { border-color: var(--accent); color: var(--accent); background: #302b1e; }
+        .meeting-leader.is-active { border-color: var(--accent); color: var(--accent); background: #18302c; }
 
         .contribution-admin {
             margin: 24px 0; padding: clamp(18px, 3vw, 28px);
@@ -716,7 +718,7 @@
         .contribution-ledger { width: 100%; border-collapse: collapse; font: 13px/1.45 system-ui, sans-serif; }
         .contribution-ledger th, .contribution-ledger td { padding: 9px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
         .contribution-ledger th { background: #202a34; color: var(--accent); white-space: nowrap; }
-        .contribution-ledger tfoot { font-weight: 800; color: var(--gold); background: #202a34; }
+        .contribution-ledger tfoot { font-weight: 800; color: var(--green-accent); background: #202a34; }
         .contribution-ledger-wrap { overflow-x: auto; }
         .contribution-status[data-kind="success"] { padding: 12px; border: 1px solid #27734e; border-radius: 8px; background: #123b2c; color: #a7f3c5; }
         .contribution-status[data-kind="error"] { padding: 12px; border: 1px solid #8a4148; border-radius: 8px; background: #401f23; color: #ffc0c0; }
@@ -1089,7 +1091,7 @@
                 meetingSchedulerDialog.close();
                 await refreshMeetingButtonStatus();
             } catch (error) {
-                meetingSchedulerStatus.textContent = error.message;
+                meetingSchedulerStatus.textContent = window.formatFriendlyError(error);
                 meetingSchedulerStatus.dataset.kind = "error";
             } finally {
                 button.disabled = false;
@@ -1109,7 +1111,7 @@
                 if (!response.ok) throw new Error(result.error || "Scheduled meeting could not be cancelled.");
                 await refreshMeetingButtonStatus();
             } catch (error) {
-                meetingModerationStatus.textContent = error.message;
+                meetingModerationStatus.textContent = window.formatFriendlyError(error);
                 meetingModerationStatus.dataset.kind = "error";
             } finally {
                 button.disabled = false;
@@ -1131,7 +1133,7 @@
             const notice = document.createElement("p");
             notice.setAttribute("role", "alert");
             notice.textContent = "The Umukomite dashboard data service is unavailable. Please try again shortly.";
-            notice.style.cssText = "position:fixed;inset:12px 12px auto;z-index:2147483647;padding:14px;border:1px solid #9a7630;border-radius:10px;background:#302713;color:#fff2cf;font:15px/1.45 system-ui,sans-serif";
+            notice.style.cssText = "position:fixed;inset:12px 12px auto;z-index:2147483647;padding:14px;border:1px solid #166534;border-radius:10px;background:#302713;color:#dcfce7;font:15px/1.45 system-ui,sans-serif";
             document.querySelectorAll("button,input,select,textarea").forEach(control => { control.disabled = true; });
             document.body.prepend(notice);
             return;
@@ -1187,10 +1189,10 @@
         }
 
         const contributionStatus = document.getElementById('contributionStatus');
-        function contributionNotice(message, kind='success') { contributionStatus.textContent=message; contributionStatus.dataset.kind=kind; contributionStatus.scrollIntoView({behavior:'smooth',block:'center'}); contributionStatus.focus({preventScroll:true}); }
+        function contributionNotice(message, kind='success') { contributionStatus.textContent=kind==='error'&&window.formatFriendlyError?window.formatFriendlyError(message):message; contributionStatus.dataset.kind=kind; contributionStatus.scrollIntoView({behavior:'smooth',block:'center'}); contributionStatus.focus({preventScroll:true}); }
         const contributionApi = async body => {
             const response = await fetch('/.netlify/functions/contributions', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...body,sessionToken:managerSessionToken}) });
-            const result = await response.json(); if (response.status === 401) window.dtmManagerSessionRejected?.(); if (!response.ok) throw new Error(result.error || 'Request failed'); return result;
+            const result = await response.json(); if (response.status === 401) window.dtmManagerSessionRejected?.(); if (!response.ok) throw window.dtfResponseError(result.error || 'Request failed.', response); return result;
         };
         const approvedLedgerWrap = document.querySelector('.contribution-ledger-wrap');
         const manualPaymentButton = document.createElement('button');
@@ -1284,11 +1286,11 @@
                 if(!queue.length) rows.textContent='No pending or rejected payments.';
                 approved.forEach((payment,index)=>{const tr=document.createElement('tr');tr.dataset.paymentId=payment.id;tr.dataset.memberName=payment.member_name;for(const value of [index+1,payment.member_name,payment.phone,Number(payment.verified_amount||0).toLocaleString(),new Date(payment.created_at).toLocaleString()]){const td=document.createElement('td');td.textContent=value;tr.append(td)}approvedBody.append(tr)});
                 const foot=document.getElementById('approvedLedgerFoot');foot.replaceChildren();const totalRow=document.createElement('tr');const totalLabel=document.createElement('td');totalLabel.colSpan=3;totalLabel.textContent='Total Approved Collected (FRW)';const total=document.createElement('td');total.textContent=Number(data.summary.approvedTotal).toLocaleString();const details=document.createElement('td');details.textContent=`Target: ${Number(data.summary.targetAmount).toLocaleString()} FRW · Remaining: ${Number(data.summary.remaining).toLocaleString()} FRW`;totalRow.append(totalLabel,total,details);foot.append(totalRow);
-            } catch(error) { contributionStatus.textContent=error.message; }
+            } catch(error) { contributionStatus.textContent=window.formatFriendlyError(error); contributionStatus.dataset.kind='error'; }
         }
         document.getElementById('eventForm').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget;const data=Object.fromEntries(new FormData(form));const {treasurerPhoto,...eventData}=data;await window.withButtonLoading(form.querySelector('button[type="submit"]'),async()=>{try{const photoData=compressedTreasurerPhoto||(treasurerPhoto instanceof File&&treasurerPhoto.size?await compressTreasurerPhoto(treasurerPhoto):'');await contributionApi({action:'save-event',...eventData,targetAmount:Number(data.targetAmount),...(photoData?{treasurerPhotoData:photoData}:{})});form.reset();compressedTreasurerPhoto='';document.getElementById('treasurerPhotoPreview').hidden=true;contributionNotice(`Event '${data.title}' created and activated! Treasurer MTN number is now locked.`);await loadContributionAdmin()}catch(error){contributionNotice(error.message,'error')}},'Creating event...')});
         document.getElementById('closeEventButton').addEventListener('click',async(event)=>{const button=event.currentTarget;const active=document.getElementById('eventForm').dataset.eventId;if(!active)return;if(!confirm('Close this active event? This preserves its payment ledger but removes it from public view.'))return;const approvalPin=prompt('Enter the Event Treasurer Approval PIN to close this event:');if(approvalPin===null)return;await window.withButtonLoading(button,async()=>{try{await contributionApi({action:'close-event',approvalPin});contributionNotice('Event closed and deleted. You can now create a new event.');await loadContributionAdmin()}catch(error){contributionNotice(error.message,'error')}},'Closing event...')});
-        document.getElementById('requestPhoneChange').addEventListener('click',async(event)=>{const button=event.currentTarget;const reason=prompt('Why does the treasurer number need to change?');if(!reason)return;await window.withButtonLoading(button,async()=>{try{await contributionApi({action:'request-phone-change',eventId:document.getElementById('eventForm').dataset.eventId,reason});contributionStatus.textContent='Change request sent to the developer.'}catch(error){contributionStatus.textContent=error.message}},'Sending request...')});
+        document.getElementById('requestPhoneChange').addEventListener('click',async(event)=>{const button=event.currentTarget;const reason=prompt('Why does the treasurer number need to change?');if(!reason)return;await window.withButtonLoading(button,async()=>{try{await contributionApi({action:'request-phone-change',eventId:document.getElementById('eventForm').dataset.eventId,reason});contributionStatus.textContent='Change request sent to the developer.'}catch(error){contributionStatus.textContent=window.formatFriendlyError(error);contributionStatus.dataset.kind='error'}},'Sending request...')});
         window.installLedgerActions({
             wrapper: approvedLedgerWrap,
             addButton: manualPaymentButton,
@@ -1313,7 +1315,7 @@
         }
 
         function setMeetingStatus(message, kind = "") {
-            meetingModerationStatus.textContent = message;
+            meetingModerationStatus.textContent = kind === "error" && window.formatFriendlyError ? window.formatFriendlyError(message) : message;
             meetingModerationStatus.dataset.kind = kind;
         }
 
@@ -1412,7 +1414,7 @@
             });
             const result = await response.json();
             if (response.status === 401) window.dtmManagerSessionRejected?.();
-            if (!response.ok) throw new Error(result.error || "Could not manage the live meeting.");
+            if (!response.ok) throw window.dtfResponseError(result.error || "Could not manage the live meeting.", response);
             return result;
         }
 
@@ -1491,7 +1493,7 @@
                 });
                 const result = await response.json().catch(() => ({}));
                 if (response.status === 401) window.dtmManagerSessionRejected?.();
-                if (!response.ok) throw new Error(result.error || "Meeting chat could not be cleared.");
+                if (!response.ok) throw window.dtfResponseError(result.error || "Meeting chat could not be cleared.", response);
                 setMeetingStatus(result.clearedCount ? "Meeting chat cleared." : "Meeting chat is already empty.", "success");
             } catch (error) {
                 setMeetingStatus(error.message, "error");
@@ -1510,6 +1512,7 @@
         }
 
         function showToast(message, type = "") {
+            if (type === "error" && window.formatFriendlyError) message = window.formatFriendlyError(message);
             toast.textContent = message;
             toast.classList.remove("hidden");
             toast.style.background =
@@ -2080,7 +2083,7 @@
             });
             const result = await response.json().catch(() => ({}));
             if (response.status === 401) window.dtmManagerSessionRejected?.();
-            if (!response.ok) throw new Error(result.error || `Could not delete the ${mediaType}.`);
+            if (!response.ok) throw window.dtfResponseError(result.error || `Could not delete the ${mediaType}.`, response);
             return result;
         }
 
@@ -2169,7 +2172,7 @@
             const result = await response.json().catch(() => ({}));
             if (!response.ok) {
                 if (response.status >= 500) return null;
-                throw new Error(result.error || `Could not check video (${response.status}).`);
+                throw window.dtfResponseError(result.error || `Could not check video (${response.status}).`, response);
             }
             return result.watchUrl;
         }

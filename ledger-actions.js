@@ -1,19 +1,19 @@
 (() => {
   const style = document.createElement('style');
   style.textContent = `
-    .ledger-context-menu{position:fixed;z-index:10000;display:grid;min-width:220px;padding:6px;border:1px solid #9a7630;border-radius:10px;background:#161b22;color:#f3efe7;box-shadow:0 14px 36px #0009;font:14px system-ui,sans-serif}
+    .ledger-context-menu{position:fixed;z-index:10000;display:grid;min-width:220px;padding:6px;border:1px solid #166534;border-radius:10px;background:#161b22;color:#f3efe7;box-shadow:0 14px 36px #0009;font:14px system-ui,sans-serif}
     .ledger-context-menu[hidden]{display:none}
     .ledger-context-menu button{width:100%;padding:10px 12px;border:0;border-radius:6px;background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer}
-    .ledger-context-menu button:hover,.ledger-context-menu button:focus-visible{background:#27313b;color:#e6c989;outline:none}
-    .ledger-action-dialog{width:min(440px,calc(100vw - 28px));max-height:calc(100dvh - 28px);overflow:auto;border:1px solid #9a7630;border-radius:14px;background:#161b22;color:#f3efe7;padding:22px;box-shadow:0 24px 70px #000b;font:15px/1.45 system-ui,sans-serif}
+    .ledger-context-menu button:hover,.ledger-context-menu button:focus-visible{background:#27313b;color:#22c55e;outline:none}
+    .ledger-action-dialog{width:min(440px,calc(100vw - 28px));max-height:calc(100dvh - 28px);overflow:auto;border:1px solid #166534;border-radius:14px;background:#161b22;color:#f3efe7;padding:22px;box-shadow:0 24px 70px #000b;font:15px/1.45 system-ui,sans-serif}
     .ledger-action-dialog::backdrop{background:#0009;backdrop-filter:blur(3px)}
-    .ledger-action-dialog h2{margin:0 0 16px;color:#e6c989;font-size:1.25rem}
+    .ledger-action-dialog h2{margin:0 0 16px;color:#22c55e;font-size:1.25rem}
     .ledger-action-dialog form{display:grid;gap:12px}
     .ledger-action-dialog label{display:grid;gap:6px}
     .ledger-action-dialog input{width:100%;min-height:42px;padding:9px 11px;border:1px solid #46515d;border-radius:8px;background:#0d1117;color:#f3efe7;font:inherit}
     .ledger-action-dialog .ledger-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
     .ledger-action-dialog button{min-height:40px;padding:8px 13px;border:1px solid #46515d;border-radius:8px;background:#27313b;color:#f3efe7;font:inherit;font-weight:650;cursor:pointer}
-    .ledger-action-dialog button[type=submit]{border-color:#e6c989;background:#e6c989;color:#17130d}
+    .ledger-action-dialog button[type=submit]{border-color:#22c55e;background:#22c55e;color:#17130d}
     .ledger-action-dialog button:disabled{opacity:.6;cursor:wait}
     .ledger-long-press-active,.ledger-long-press-active *{user-select:none;-webkit-user-select:none}
     .ledger-add-button{margin:0 0 10px}
@@ -85,7 +85,7 @@
           await refresh();
           notify(`Removed ${memberName} from the approved record.`, 'success');
         } catch (error) {
-          notify(error.message || 'Could not remove the payment.', 'error');
+          notify(window.formatFriendlyError?.(error) || 'Could not remove the payment.', 'error');
         }
       }, 'Removing...');
     });
@@ -106,7 +106,7 @@
           await refresh();
           notify(`Added ${result.memberName} (${Number(result.amount).toLocaleString()} FRW) to the approved record.`, 'success');
         } catch (error) {
-          notify(error.message || 'Could not add the manual payment.', 'error');
+          notify(window.formatFriendlyError?.(error) || 'Could not add the manual payment.', 'error');
         }
       }, 'Adding...');
     });

@@ -1,0 +1,142 @@
+:root {
+  color-scheme: dark;
+  --dtf-green: #16a34a;
+  --dtf-green-hover: #15803d;
+  --dtf-green-soft: #22c55e;
+  --dtf-bg: #0d1510;
+  --dtf-surface: #151e18;
+  --dtf-surface-raised: #1c2920;
+  --dtf-border: #34443a;
+  --dtf-text: #eef7f0;
+  --dtf-muted: #b5c5b9;
+}
+
+html[data-dtf-theme="dark"] {
+  color-scheme: dark;
+  --green-accent: #22c55e !important;
+  --green-soft: #86efac !important;
+  --accent: #22c55e !important;
+  --accent-2: #22c55e !important;
+  --button: #16a34a !important;
+}
+
+html[data-dtf-theme="light"] {
+  color-scheme: light;
+  --dtf-bg: #f3f7f4;
+  --dtf-surface: #ffffff;
+  --dtf-surface-raised: #edf4ef;
+  --dtf-border: #d3e0d6;
+  --dtf-text: #17241b;
+  --dtf-muted: #4d6253;
+  --green-accent: #15803d !important;
+  --green-soft: #166534 !important;
+  --accent: #15803d !important;
+  --accent-2: #15803d !important;
+  --button: #16a34a !important;
+}
+
+html[data-dtf-theme="light"],
+html[data-dtf-theme="light"] body {
+  background: var(--dtf-bg) !important;
+  color: var(--dtf-text) !important;
+}
+
+html[data-dtf-theme="light"] body {
+  background-image: none !important;
+}
+
+html[data-dtf-theme="light"] :is(nav, header, footer, main, form, fieldset, details, .panel, .card, [class*="-card"], [class*="Card"], [class*="-panel"], [class*="Panel"], [class*="modal"], [id*="Modal"], [id*="modal"], dialog, [role="dialog"], .row, .message-card, .photo-card, .media-group, .ledger-context-menu, .ledger-action-dialog, #event, #modalViewer, #imageModal, #dtmInstallGuide, #dtmPhotoUploadPill) {
+  background: var(--dtf-surface) !important;
+  border-color: var(--dtf-border) !important;
+  color: var(--dtf-text) !important;
+  box-shadow: 0 1px 3px rgb(23 36 27 / 10%) !important;
+}
+
+html[data-dtf-theme="light"] :is(h1, h2, h3, h4, p, li, label, small, strong, em, td, th, .muted, .eyebrow, .brand, .message-card *, .panel *, .card *, [class*="-card"] *, [class*="Card"] *, [class*="-panel"] *, [class*="Panel"] *) {
+  color: var(--dtf-text) !important;
+}
+
+html[data-dtf-theme="light"] :is(.muted, .intro, .description, .subtitle, .hint, .helper-text, footer, .latest-card-date, .latest-description) {
+  color: var(--dtf-muted) !important;
+}
+
+html[data-dtf-theme="light"] a:not(.btn):not(.button):not([role="button"]) {
+  color: #166534 !important;
+}
+
+html[data-dtf-theme="light"] a:not(.btn):not(.button):hover {
+  color: #15803d !important;
+}
+
+html[data-dtf-theme="light"] :is(input, select, textarea) {
+  border-color: #b8cbbb !important;
+  background: #ffffff !important;
+  color: #17241b !important;
+  color-scheme: light;
+}
+
+html[data-dtf-theme="light"] :is(input, select, textarea)::placeholder {
+  color: #5b6c60 !important;
+  opacity: 1;
+}
+
+html[data-dtf-theme="light"] :is(button, .button, [role="button"]) {
+  border-color: #b8cbbb !important;
+  background-color: #edf4ef !important;
+  color: #17241b !important;
+  box-shadow: 0 1px 2px rgb(23 36 27 / 10%) !important;
+}
+
+html[data-dtf-theme="light"] :is(button, .button, [role="button"]):hover {
+  background-color: #e0eee3 !important;
+}
+
+html[data-dtf-theme="light"] :is(button[type="submit"], button[aria-selected="true"], [role="tab"][aria-selected="true"], .active, .btn, .primary-button, .primary, .dtm-install-action, .meeting-live-join, .ongoing-event-button, #dtfThemeToggle) {
+  border-color: #15803d !important;
+  background-color: #16a34a !important;
+  color: #ffffff !important;
+}
+
+html[data-dtf-theme="light"] :is(button[type="submit"], button[aria-selected="true"], [role="tab"][aria-selected="true"], .active, .btn, .primary-button, .primary, .dtm-install-action, .meeting-live-join, .ongoing-event-button, #dtfThemeToggle):hover {
+  background-color: #15803d !important;
+}
+
+html[data-dtf-theme="light"] :is(button, input, select, textarea, a):focus-visible {
+  outline-color: #15803d !important;
+}
+
+html[data-dtf-theme="light"] :is(.status-error, [data-kind="error"], .error-message) {
+  color: #8b1e24 !important;
+}
+
+html[data-dtf-theme="light"] :is(.status-success, [data-kind="success"], .success-message) {
+  color: #166534 !important;
+}
+
+.dtf-theme-toggle {
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid #3b5141;
+  border-radius: 999px;
+  background: #18251c;
+  color: #e8f5eb;
+  font: 650 .9rem/1.2 system-ui, sans-serif;
+  cursor: pointer;
+  transition: background-color .16s ease, border-color .16s ease;
+}
+
+.dtf-theme-toggle:hover,
+.dtf-theme-toggle:focus-visible {
+  border-color: #22c55e;
+  background: #203428;
+  outline: 2px solid #22c55e;
+  outline-offset: 2px;
+}
+
+:is(main, .panel, .card, [class*="card"], [class*="Card"], [class*="panel"], [class*="Panel"], [class*="menu"], .participant, .reaction-picker, .media-group, .latest-panel, .ongoing-event-card, .meeting-live-card, .meeting-scheduled-card, .treasurer-photo-lightbox-content, .dtm-live-meeting-float, #dtmInstallGuide, #dtmPhotoUploadPill, #imageModal, #modalViewer, button, .btn, dialog) {
+  box-shadow: 0 1px 3px rgb(0 0 0 / 18%) !important;
+}
+
+@media (max-width: 700px) {
+  .dtf-theme-toggle { min-height: 42px; }
+}

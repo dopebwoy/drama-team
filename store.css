@@ -6,7 +6,7 @@
             --text: #f3efe7;
             --muted: #b9c2ca;
             --border: #303943;
-            --accent: #e6c989;
+            --accent: #22c55e;
             --danger: #8f3030;
             --success: #246b58;
             --radius: 12px;
@@ -46,10 +46,10 @@
         #contributions-button {
             display: inline-flex;
             align-items: center;
-            border: 1px solid rgba(230, 201, 137, .55);
+            border: 1px solid rgba(34, 197, 94, .55);
             border-radius: 999px;
             background: #27313b;
-            color: #fff2cf;
+            color: #dcfce7;
             font-weight: 700;
             transition: background-color .2s ease, border-color .2s ease, box-shadow .2s ease, color .2s ease;
         }
@@ -58,8 +58,8 @@
         #contributions-button:focus-visible {
             border-color: var(--accent);
             background: #34424e;
-            color: #fff8e5;
-            box-shadow: 0 0 0 3px rgba(230, 201, 137, .16);
+            color: #dcfce7;
+            box-shadow: 0 0 0 3px rgba(34, 197, 94, .16);
             outline: none;
         }
 
@@ -87,7 +87,7 @@
         .meeting-schedule-notice {
             max-width: min(32rem, 100%);
             margin: 0;
-            color: #8a681d;
+            color: #86efac;
             font-size: .82rem;
             line-height: 1.4;
             overflow-wrap: anywhere;
@@ -500,7 +500,7 @@
         #defaults {
             grid-column: 1 / -1;
             margin: auto;
-            color: #e1f8f8;
+            color: #dcfce7;
             font-size: 14px;
             text-align: center;
         }
@@ -508,7 +508,7 @@
         .gallery-empty {
             grid-column: 1 / -1;
             margin: auto;
-            color: #e1f8f8;
+            color: #dcfce7;
             font-size: 14px;
             text-align: center;
         }
@@ -596,8 +596,8 @@
         }
 
         .video-preview-badge[data-state="fallback"] span {
-            border-color: rgba(230, 201, 137, .55);
-            color: #fff2cf;
+            border-color: rgba(34, 197, 94, .55);
+            color: #dcfce7;
         }
 
         #thumbnailBackfillTool { max-width: 100%; }

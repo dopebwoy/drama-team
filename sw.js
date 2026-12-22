@@ -1,4 +1,4 @@
-const CACHE_NAME = 'drama-team-shell-v9';
+const CACHE_NAME = 'drama-team-shell-v10';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -18,6 +18,8 @@ const APP_SHELL = [
   '/meeting-float.js',
   '/sw.js',
   '/guard.js',
+  '/theme.css',
+  '/theme.js',
   '/photos/logo.png',
   '/photos/app-icon-192.png',
   '/photos/app-icon-512.png',

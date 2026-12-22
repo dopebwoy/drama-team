@@ -32,7 +32,7 @@
                 display: flex; align-items: center; gap: 11px;
                 width: 264px; max-width: calc(100vw - 20px); min-height: 76px;
                 padding: 12px 14px; overflow: hidden;
-                border: 1px solid #806f48; border-radius: 15px;
+                border: 1px solid #166534; border-radius: 15px;
                 background: rgba(16, 22, 29, .97); color: #f3efe7;
                 box-shadow: 0 12px 34px rgba(0,0,0,.48);
                 text-decoration: none; touch-action: none; user-select: none;
@@ -41,15 +41,15 @@
             }
             .dtm-live-meeting-float, .dtm-live-meeting-float * { box-sizing: border-box; }
             .dtm-live-meeting-float:active { cursor: grabbing; }
-            .dtm-live-meeting-float:focus-visible { outline: 3px solid #e6c989; outline-offset: 3px; }
+            .dtm-live-meeting-float:focus-visible { outline: 3px solid #22c55e; outline-offset: 3px; }
             .dtm-live-meeting-float__dot {
                 flex: 0 0 11px; width: 11px; height: 11px; border-radius: 50%;
                 background: #ff625d; box-shadow: 0 0 0 4px rgba(255,98,93,.16), 0 0 12px rgba(255,98,93,.65);
             }
             .dtm-live-meeting-float__copy { display: grid; min-width: 0; gap: 3px; }
-            .dtm-live-meeting-float__title { color: #e6c989; font: 750 14px/1.2 system-ui, sans-serif; }
+            .dtm-live-meeting-float__title { color: #22c55e; font: 750 14px/1.2 system-ui, sans-serif; }
             .dtm-live-meeting-float__person { overflow: hidden; color: #c5cbd2; font: 12px/1.3 system-ui, sans-serif; text-overflow: ellipsis; white-space: nowrap; }
-            .dtm-live-meeting-float__return { margin-left: auto; color: #6ee7d8; font: 650 11px/1.25 system-ui, sans-serif; text-align: right; }
+            .dtm-live-meeting-float__return { margin-left: auto; color: #22c55e; font: 650 11px/1.25 system-ui, sans-serif; text-align: right; }
             @media (prefers-reduced-motion: no-preference) { .dtm-live-meeting-float { transition: box-shadow .15s ease; } }
         `;
         document.head.appendChild(style);

@@ -182,6 +182,7 @@ window.dataLayer = window.dataLayer || [];
         let currentFileName = "";
 
         function showMessage(message, type = "") {
+            if (type === "error" && window.formatFriendlyError) message = window.formatFriendlyError(message);
             let box = document.getElementById("statusMessage");
             if (!box) {
                 box = document.createElement("p");
@@ -798,7 +799,7 @@ window.dataLayer = window.dataLayer || [];
                     body: JSON.stringify({ oldTitle, newTitle, sessionToken: managerSessionToken })
                 });
                 const result = await response.json().catch(() => ({}));
-                if (!response.ok) throw new Error(result.error || `Group rename failed (${response.status}).`);
+                if (!response.ok) throw window.dtfResponseError(result.error || `Group rename failed (${response.status}).`, response);
                 const matchesGroup = item => normalizeGroupTitle(item.group_title) === normalizeGroupTitle(oldTitle);
                 galleryItems = galleryItems.map(item => matchesGroup(item) ? { ...item, group_title: newTitle } : item);
                 videoItems = videoItems.map(item => matchesGroup(item) ? { ...item, group_title: newTitle } : item);
@@ -1010,7 +1011,7 @@ window.dataLayer = window.dataLayer || [];
                     body: JSON.stringify({ action: "watch", fileKey })
                 });
                 const result = await response.json().catch(() => ({}));
-                if (!response.ok) throw new Error(result.error || `Could not prepare playback (${response.status}).`);
+                if (!response.ok) throw window.dtfResponseError(result.error || `Could not prepare playback (${response.status}).`, response);
                 if (typeof result.watchUrl !== "string" || !result.watchUrl) {
                     throw new Error("The video playback URL was empty.");
                 }
@@ -1248,7 +1249,7 @@ window.dataLayer = window.dataLayer || [];
                     }
                     thumbnailBackfillStatus.textContent = `${generated} generated; ${failed} could not be generated.`;
                 } catch (error) {
-                    thumbnailBackfillStatus.textContent = error.message || "Thumbnail backfill failed.";
+                    thumbnailBackfillStatus.textContent = window.formatFriendlyError(error) || "Thumbnail backfill failed.";
                 } finally {
                     thumbnailBackfillButton.disabled = false;
                 }
@@ -1413,7 +1414,7 @@ window.dataLayer = window.dataLayer || [];
             }).then(async response => {
                 const result = await response.json().catch(() => ({}));
                 if (!response.ok) {
-                    throw new Error(result.error || `Could not prepare the upload (${response.status}).`);
+                    throw window.dtfResponseError(result.error || `Could not prepare the upload (${response.status}).`, response);
                 }
                 return result;
             });

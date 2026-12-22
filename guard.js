@@ -2,6 +2,73 @@
   const loadingStyle = document.createElement('style');
   loadingStyle.textContent = '@keyframes dtf-button-spin{to{transform:rotate(360deg)}}.dtf-button-spinner{display:inline-block;width:16px;height:16px;flex:0 0 16px;box-sizing:border-box;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-3px;animation:dtf-button-spin .7s linear infinite}.dtf-button-loading-content{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:1em}button[aria-busy="true"]{cursor:wait}';
   (document.head || document.documentElement).append(loadingStyle);
+  function errorDetails(error) {
+    if (typeof error === 'string') return error;
+    if (!error || typeof error !== 'object') return String(error || '');
+    for (const key of ['error', 'message', 'details', 'hint']) {
+      if (typeof error[key] === 'string' && error[key].trim()) return error[key].trim();
+    }
+    return '';
+  }
+  window.formatFriendlyError = function(error, response) {
+    const detail = errorDetails(error);
+    const status = Number(response?.status || error?.status || error?.statusCode || error?.response?.status || /\b(?:http\s*)?(401|403|408|404|504)\b/i.exec(detail)?.[1]) || 0;
+    const combined = `${detail} ${error?.code || ''} ${error?.name || ''}`.toLowerCase();
+    if (error?.paused === true || /(?:site|website) (?:is )?paused|temporarily paused|maintenance mode/.test(combined)) {
+      return 'The site is temporarily paused by administrators. Please check back later.';
+    }
+    if (status === 403 || error?.blocked === true || error?.bannedFromMeet === true || /blocked|forbidden|banned from|permission denied|row-level security/.test(combined)) {
+      return 'You are blocked from accessing this feature on this site.';
+    }
+    if (status === 401 || /unauthori[sz]ed|session (?:has )?expired|invalid session|expired token|invalid jwt|jwt expired|missing jwt/.test(combined)) {
+      return 'Your session has expired. Please sign in again.';
+    }
+    if (/timed? ?out|timeout|slow response|aborted without reason|signal is aborted/.test(combined) || (error?.name === 'AbortError' && !/stop|cancel/i.test(detail))) {
+      return 'Your internet connection seems very slow or weak. Please try again.';
+    }
+    if (/failed to fetch|networkerror|network request failed|load failed|offline|internet connection/.test(combined) || (typeof navigator !== 'undefined' && navigator.onLine === false && error)) {
+      return 'No internet connection. Please check your network and try again.';
+    }
+    if (/livekit|websocket|signaling|room connection/.test(combined)) {
+      return 'The live meeting connection could not be completed. Please check your internet connection and try again.';
+    }
+    if (/supabase|postgrest|sqlstate|row-level security|database error|storage api|cors error/.test(combined)) {
+      return 'The requested information could not be saved or loaded. Please try again.';
+    }
+    if (/syntaxerror|unexpected token|not valid json|json parse|invalid json/.test(combined)) {
+      return 'The server sent an unreadable response. Please try again.';
+    }
+    if (status >= 500) return 'The service is temporarily unavailable. Please try again later.';
+    if (detail) {
+      let clean = detail.split(/\n\s*at\s|\n(?:Error|TypeError|ReferenceError):/)[0].trim();
+      try {
+        const parsed = JSON.parse(clean);
+        clean = errorDetails(parsed) || '';
+      } catch { /* Keep the readable server or browser message. */ }
+      if (clean && !/^\s*[\[{]/.test(clean) && clean.length <= 220 && !/\b(?:stack trace| at [\w.$<>]+ \()/i.test(clean)) return clean;
+    }
+    if (status === 408 || status === 504) return 'Your internet connection seems very slow or weak. Please try again.';
+    if (status === 404) return 'The requested information could not be found.';
+    if (status >= 400) return 'Your request could not be completed. Please check the information and try again.';
+    return 'Something went wrong. Please try again.';
+  };
+  window.dtfErrorMessage = (error, response) => window.formatFriendlyError(error, response);
+  window.dtfResponseError = (error, response) => {
+    const failure = new Error(window.formatFriendlyError(error, response));
+    if (response?.status) failure.status = response.status;
+    return failure;
+  };
+  const nativeFetch = window.fetch?.bind(window);
+  if (nativeFetch && !window.__dtfFriendlyFetchInstalled) {
+    window.__dtfFriendlyFetchInstalled = true;
+    window.fetch = (...args) => nativeFetch(...args).catch(error => {
+      if (error?.name === 'AbortError' && !/timed? ?out/i.test(error?.message || '')) throw error;
+      const friendly = window.formatFriendlyError(error);
+      const wrapped = new Error(friendly, { cause: error });
+      wrapped.name = error?.name || 'Error';
+      throw wrapped;
+    });
+  }
   window.withButtonLoading = async function(button, asyncFn, loadingLabel = 'Loading...') {
     if (!button || button.dataset.dtfLoading === 'true') return;
     const originalHTML = button.innerHTML;
@@ -21,6 +88,10 @@
     content.append(spinner, label);
     button.replaceChildren(content);
     try { return await asyncFn(); }
+    catch (error) {
+      if (error && typeof error === 'object') error.message = window.formatFriendlyError(error);
+      throw error;
+    }
     finally {
       button.innerHTML = originalHTML;
       button.disabled = originalDisabled;
@@ -113,7 +184,7 @@
     finally { clearTimeout(timeout); }
   }
   const accessStyle = document.createElement('style');
-  accessStyle.textContent = '#dtf-access-verifying{position:fixed;top:8px;right:8px;z-index:2147483646;display:flex;align-items:center;pointer-events:none;color:#f3efe7;font:12px/1.4 system-ui,sans-serif}.dtf-access-verifying-card{display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid #303943;border-radius:10px;background:#161b22eF;box-shadow:0 3px 10px #0005}.dtf-access-verifying-card .dtf-button-spinner{width:16px;height:16px;flex-basis:16px;border-width:2px;color:#e6c989}';
+  accessStyle.textContent = '#dtf-access-verifying{position:fixed;top:8px;right:8px;z-index:2147483646;display:flex;align-items:center;pointer-events:none;color:#f3efe7;font:12px/1.4 system-ui,sans-serif}.dtf-access-verifying-card{display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid #303943;border-radius:10px;background:#161b22ef;box-shadow:0 1px 3px #0003}.dtf-access-verifying-card .dtf-button-spinner{width:16px;height:16px;flex-basis:16px;border-width:2px;color:#22c55e}html[data-dtf-theme="light"] .dtf-access-verifying-card{background:#fff;color:#17241b;border-color:#d3e0d6}';
   (document.head || document.documentElement).append(accessStyle);
   function showVerifying() {
     document.documentElement.classList.add('dtf-access-pending');
@@ -140,10 +211,11 @@
   const blocked = document.createElement('main');
   blocked.hidden = true;
   blocked.setAttribute('role', 'alert');
-  blocked.style.cssText = 'position:fixed;inset:12px 12px auto;z-index:1000;background:#3b2d12;color:#fff2cf;border:1px solid #9a7630;border-radius:10px;padding:10px 14px;text-align:left;font:14px/1.4 system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.35)';
+  blocked.style.cssText = 'position:fixed;inset:12px 12px auto;z-index:1000;background:#17241b;color:#dcfce7;border:1px solid #166534;border-radius:10px;padding:10px 14px;text-align:left;font:14px/1.4 system-ui,sans-serif;box-shadow:0 1px 3px rgba(0,0,0,.18)';
   const attachOverlay = () => { if (!blocked.isConnected && document.body) document.body.append(blocked); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attachOverlay, { once: true }); else attachOverlay();
   function show(message, kind = 'error') {
+    message = window.formatFriendlyError(message);
     revealPage();
     attachOverlay();
     blocked.replaceChildren();
@@ -153,7 +225,7 @@
       ? 'The site could not verify its access settings. You can continue viewing this page, but protected actions may be unavailable.'
       : 'Please contact Drama Team Family for help.';
     panel.append(heading, detail); blocked.append(panel); blocked.hidden = false;
-    blocked.style.cssText = 'position:fixed;inset:12px 12px auto;z-index:1000;background:#3b2d12;color:#fff2cf;border:1px solid #9a7630;border-radius:10px;padding:10px 14px;text-align:left;font:14px/1.4 system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.35)';
+    blocked.style.cssText = 'position:fixed;inset:12px 12px auto;z-index:1000;background:#17241b;color:#dcfce7;border:1px solid #166534;border-radius:10px;padding:10px 14px;text-align:left;font:14px/1.4 system-ui,sans-serif;box-shadow:0 1px 3px rgba(0,0,0,.18)';
     heading.style.cssText = 'font:700 15px/1.3 system-ui,sans-serif;margin:0 0 4px';
     detail.style.cssText = 'margin:0';
   }
@@ -179,9 +251,9 @@
     }
   }
   function deniedMessage(state) {
-    if (state.paused) return 'Website Temporarily Paused';
-    if (state.blocked) return 'This device is blocked from the website.';
-    if (state.bannedFromMeet && pageName === 'meeting.html') return 'This device is permanently banned from live meetings.';
+    if (state.paused) return 'The site is temporarily paused by administrators. Please check back later.';
+    if (state.blocked) return 'You are blocked from accessing this feature on this site.';
+    if (state.bannedFromMeet && pageName === 'meeting.html') return 'You are blocked from accessing live meetings on this site.';
     return '';
   }
   function applyState(state) {
@@ -241,7 +313,7 @@
           if (result.blocked || (pageName === 'meeting.html' && result.bannedFromMeet)) {
             const state = { blocked: result.blocked === true, paused: result.paused === true, bannedFromMeet: result.bannedFromMeet === true, whatsappUrl: null };
             lockPage(deniedMessage(state));
-          } else show(result.error || `Device check failed (${res.status}).`, 'warning');
+          } else show(window.formatFriendlyError(result.error || `Device check failed (${res.status}).`, res), 'warning');
           return;
         }
         token = result.token; localStorage.setItem(tokenKey, token);
@@ -258,7 +330,7 @@
           if (refreshed.blocked || (pageName === 'meeting.html' && refreshed.bannedFromMeet)) {
             const state = { blocked: refreshed.blocked === true, paused: refreshed.paused === true, bannedFromMeet: refreshed.bannedFromMeet === true, whatsappUrl: null };
             lockPage(deniedMessage(state));
-          } else show(refreshed.error || `Device check failed (${refreshResponse.status}).`, 'warning');
+          } else show(window.formatFriendlyError(refreshed.error || `Device check failed (${refreshResponse.status}).`, refreshResponse), 'warning');
           return;
         }
         token = refreshed.token; localStorage.setItem(tokenKey,token);
@@ -273,7 +345,7 @@
         if (error.blocked || error.paused || (pageName === 'meeting.html' && error.bannedFromMeet)) {
           const state = { blocked: error.blocked === true, paused: error.paused === true, bannedFromMeet: error.bannedFromMeet === true, whatsappUrl: null };
           lockPage(deniedMessage(state));
-        } else show(error.error || `Site status check failed (${res.status}).`, 'warning');
+        } else show(window.formatFriendlyError(error.error || `Site status check failed (${res.status}).`, res), 'warning');
         return;
       }
       const state = await res.json();
@@ -284,8 +356,7 @@
     } catch (error) {
       const aborted = error?.name === 'AbortError' || /signal is aborted|aborted without reason/i.test(error?.message || '');
       if (aborted && hasValidCachedAccess()) return;
-      const message = `Site access check failed: ${error.message || 'network error'}.`;
-      show(message, 'warning');
+      show(window.formatFriendlyError(error), 'warning');
     }
   }
   const managerPage = managerPageNames.has(pageName);

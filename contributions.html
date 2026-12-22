@@ -3,6 +3,8 @@
 
 <head>
   <meta charset="utf-8">
+  <link rel="stylesheet" href="/theme.css">
+  <script src="/theme.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Drama Team Family Contributions | ishura any event na drama team </title>
   <meta name="description"
@@ -22,11 +24,11 @@
     :root {
       --bg: #0d1117;
       --panel: #161b22;
-      --gold: #e6c989;
+      --green-accent: #22c55e;
       --text: #f3efe7;
       --muted: #b9c2ca;
       --line: #303943;
-      --accent: #6ee7d8
+      --accent: #22c55e
     }
 
     * {
@@ -57,7 +59,7 @@
     }
 
     a {
-      color: var(--gold)
+      color: var(--green-accent)
     }
 
     nav {
@@ -71,7 +73,7 @@
       display: inline-block;
       border: 0;
       border-radius: 8px;
-      background: var(--gold);
+      background: var(--green-accent);
       color: #17130d;
       font: 700 1rem inherit;
       padding: 12px 16px;
@@ -147,10 +149,10 @@
     .dial-fallback {
       margin: 12px 0;
       padding: 14px;
-      border: 1px solid #9a7630;
+      border: 1px solid #166534;
       border-radius: 10px;
       background: #302713;
-      color: #fff2cf
+      color: #dcfce7
     }
 
     .dial-fallback code {
@@ -195,7 +197,7 @@
     }
 
     .treasurer-identity-copy strong {
-      color: var(--gold)
+      color: var(--green-accent)
     }
 
     .treasurer-avatar {
@@ -206,10 +208,10 @@
       height: 76px;
       place-items: center;
       overflow: hidden;
-      border: 2px solid var(--gold);
+      border: 2px solid var(--green-accent);
       border-radius: 50%;
       background: #27313b;
-      color: var(--gold);
+      color: var(--green-accent);
       font: 700 1.15rem/1 system-ui, sans-serif
     }
 
@@ -314,7 +316,7 @@
       try {
         const response = await fetch('/.netlify/functions/contributions');
         const data = await response.json();
-        if (!response.ok) throw new Error(data.error || 'Could not load contributions.');
+        if (!response.ok) throw window.dtfResponseError(data.error || 'Could not load contributions.', response);
         currentEvent = data.event || null;
         treasurer = currentEvent?.treasurer_phone || '';
         const paymentForm = document.getElementById('paymentForm');
@@ -334,9 +336,9 @@
         document.getElementById('comments').innerHTML = (data.comments || []).map(item => `<li><strong>${esc(item.member_name)}:</strong> ${esc(item.comment)}</li>`).join('');
         const whatsapp = document.querySelector('[data-whatsapp-link]'); whatsapp.hidden = !data.whatsappUrl;
         if (data.whatsappUrl) whatsapp.href = data.whatsappUrl;
-      } catch (error) { box.textContent = error.message || 'Could not load contributions right now.'; }
+      } catch (error) { box.textContent = window.formatFriendlyError(error) || 'Could not load contributions right now.'; }
     }
-    function react(id, message, kind) { const node = document.getElementById(id); node.textContent = message; node.dataset.kind = kind; node.scrollIntoView({ behavior: 'smooth', block: 'center' }); node.focus({ preventScroll: true }); }
+    function react(id, message, kind) { const node = document.getElementById(id); node.textContent = kind === 'error' && window.formatFriendlyError ? window.formatFriendlyError(message) : message; node.dataset.kind = kind; node.scrollIntoView({ behavior: 'smooth', block: 'center' }); node.focus({ preventScroll: true }); }
     function showDialFallback(amount) { const plainCode = `*182*1*1*${treasurer}*${amount}#`; document.getElementById('dialInstructions').textContent = `Please use your phone and dial: (Send to ${currentEvent.treasurer_name})`; document.getElementById('dialCode').textContent = plainCode; document.getElementById('dialFallback').hidden = false; react('paymentStatus', 'Use the instructions below to complete MTN MoMo.', 'error'); }
     document.getElementById('pay').addEventListener('click', () => {
       const form = document.getElementById('paymentForm');
@@ -363,7 +365,7 @@
       const fields = new FormData(form);
       const payload = { action: 'submit-payment', name: fields.get('name'), phone: String(fields.get('phone') || '').replace(/\s+/g, ''), amount: Number(fields.get('amount')) };
       await window.withButtonLoading(form.querySelector('button[type="submit"]'), async () => {
-        try { const response = await api(payload); const result = await response.json(); if (response.ok) { form.reset(); react('paymentStatus', `Payment recorded! Sent to ${currentEvent.treasurer_name} for approval.`, 'success'); } else react('paymentStatus', result.error || `Payment failed (HTTP ${response.status}).`, 'error'); }
+        try { const response = await api(payload); const result = await response.json(); if (response.ok) { form.reset(); react('paymentStatus', `Payment recorded! Sent to ${currentEvent.treasurer_name} for approval.`, 'success'); } else react('paymentStatus', window.formatFriendlyError(result.error || `Payment failed (HTTP ${response.status}).`, response), 'error'); }
         catch (error) { react('paymentStatus', `Could not submit payment: ${error.message}`, 'error'); }
       }, 'Submitting payment...');
     });
@@ -373,7 +375,7 @@
       if (!currentEvent) { react('commentStatus', 'There is no active event for comments yet.', 'error'); return; }
       const fields = new FormData(form);
       await window.withButtonLoading(form.querySelector('button[type="submit"],button:not([type])'), async () => {
-        try { const response = await api({ action: 'comment', name: fields.get('name'), comment: fields.get('comment') }); const result = await response.json(); if (response.ok) { form.reset(); await load(); react('commentStatus', 'Comment posted!', 'success'); } else react('commentStatus', result.error || `Comment failed (HTTP ${response.status}).`, 'error'); }
+        try { const response = await api({ action: 'comment', name: fields.get('name'), comment: fields.get('comment') }); const result = await response.json(); if (response.ok) { form.reset(); await load(); react('commentStatus', 'Comment posted!', 'success'); } else react('commentStatus', window.formatFriendlyError(result.error || `Comment failed (HTTP ${response.status}).`, response), 'error'); }
         catch (error) { react('commentStatus', `Could not post comment: ${error.message}`, 'error'); }
       }, 'Posting...');
     });

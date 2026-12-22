@@ -3,6 +3,8 @@
 
 <head>
     <meta charset="UTF-8">
+    <link rel="stylesheet" href="/theme.css">
+    <script src="/theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="manifest" href="/site.webmanifest">
     <meta name="theme-color" content="#0d1117">
@@ -29,8 +31,8 @@
             --bg-dark: #0d1117;
             --bg-soft: #161b22;
             --card-bg: rgba(22, 27, 34, 0.9);
-            --gold: #e6c989;
-            --gold-strong: #f4ddb0;
+            --green-accent: #22c55e;
+            --green-soft: #86efac;
             --white: #f3efe7;
             --muted: #b9c2ca;
             --border: rgba(255, 255, 255, 0.14);
@@ -69,11 +71,11 @@
         .site-footer a {
             color: var(--muted);
             text-decoration: underline;
-            text-decoration-color: rgba(230, 201, 137, 0.45);
+            text-decoration-color: rgba(34, 197, 94, 0.45);
             text-underline-offset: 3px;
         }
 
-        .site-footer a:hover { color: var(--gold); }
+        .site-footer a:hover { color: var(--green-accent); }
 
         .login-card {
             background: var(--card-bg);
@@ -96,7 +98,7 @@
             font-weight: 700;
             letter-spacing: 0.12em;
             text-transform: uppercase;
-            color: var(--gold);
+            color: var(--green-accent);
         }
 
         .home-link {
@@ -149,7 +151,7 @@
         }
 
         .role-btn.active {
-            background: linear-gradient(135deg, var(--gold), var(--gold-strong));
+            background: linear-gradient(135deg, var(--green-accent), var(--green-soft));
             color: #111827;
             border-color: transparent;
             box-shadow: none;
@@ -188,7 +190,7 @@
             margin-top: 8px;
             border: none;
             border-radius: 12px;
-            background: linear-gradient(135deg, var(--gold), var(--gold-strong));
+            background: linear-gradient(135deg, var(--green-accent), var(--green-soft));
             color: #17130d;
             padding: 14px 18px;
             font-size: 1rem;
@@ -205,10 +207,10 @@
         .pwa-install-button {
             width: 100%;
             margin-top: 10px;
-            border: 1px solid rgba(230, 201, 137, 0.55);
+            border: 1px solid rgba(34, 197, 94, 0.55);
             border-radius: 12px;
-            background: rgba(230, 201, 137, 0.1);
-            color: var(--gold-strong);
+            background: rgba(34, 197, 94, 0.1);
+            color: var(--green-soft);
             padding: 13px 18px;
             font-size: 1rem;
             font-weight: 700;
@@ -236,7 +238,7 @@
             width: auto;
             min-width: 0;
             margin: 3px 0 0;
-            accent-color: var(--gold);
+            accent-color: var(--green-accent);
         }
 
         .status-text[data-kind="error"] { color: var(--danger); }
@@ -309,7 +311,7 @@
         const public_passkey = localStorage.getItem('password') || 'drama';
         const pushConfigPromise = fetch('/.netlify/functions/push-config')
             .then(async response => ({ ...await response.json(), ok: response.ok }))
-            .catch(() => ({ ok: false, error: 'Push notifications are not configured on the website yet.' }));
+            .catch(error => ({ ok: false, error: window.formatFriendlyError?.(error) || 'Push notifications are not configured on the website yet.' }));
 
         const requestedRole = new URLSearchParams(window.location.search).get('role');
         let selectedRole = requestedRole === 'umukomite' ? 'umukomite' : 'member';
@@ -365,7 +367,7 @@
                 loginStatus.dataset.kind = 'success';
             } catch (error) {
                 enableRemindersInput.checked = false;
-                loginStatus.textContent = error.message;
+                loginStatus.textContent = window.formatFriendlyError(error);
                 loginStatus.dataset.kind = 'error';
             }
         });
@@ -393,7 +395,7 @@
                 body: JSON.stringify({ subscription: subscription.toJSON() })
             });
             const result = await saveResponse.json();
-            if (!saveResponse.ok) throw new Error(result.error || 'Could not save this device for reminders.');
+            if (!saveResponse.ok) throw window.dtfResponseError(result.error || 'Could not save this device for reminders.', saveResponse);
             localStorage.setItem('dtm_push_reminders_enabled', 'true');
         }
 
@@ -441,7 +443,7 @@
                     await enableQuarterlyReminders();
                 } catch (error) {
                     console.warn('Could not enable quarterly reminders:', error.message);
-                    loginStatus.textContent = `Login saved. Reminders were not enabled: ${error.message}`;
+                    loginStatus.textContent = `Login saved. Reminders were not enabled: ${window.formatFriendlyError(error)}`;
                     loginStatus.dataset.kind = 'error';
                     await new Promise(resolve => setTimeout(resolve, 1800));
                 }
@@ -474,7 +476,7 @@
                     if (device.blocked) throw new Error('This device is blocked from the website.');
                 } else if (role === 'umukomite') {
                     const result = await deviceResponse.json().catch(() => ({}));
-                    throw new Error(result.error || 'This device could not be updated for the manager login.');
+                    throw window.dtfResponseError(result.error || 'This device could not be updated for the manager login.', deviceResponse);
                 }
             }
 
@@ -535,7 +537,7 @@
                     body: JSON.stringify({ name, password })
                 });
                 const result = await response.json();
-                if (!response.ok) throw new Error(result.error || 'Could not sign in as Umukomite.');
+                if (!response.ok) throw window.dtfResponseError(result.error || 'Could not sign in as Umukomite.', response);
                 const managerName = typeof result.name === 'string' && result.name.trim() ? result.name : name;
                 localStorage.setItem('dtm_manager_session', result.sessionToken);
                 sessionStorage.removeItem('dtm_manager_session');
@@ -548,7 +550,7 @@
                     sessionStorage.removeItem('dtm_manager_session');
                     localStorage.removeItem('dtm_manager_last_page');
                 }
-                loginStatus.textContent = error.message;
+                loginStatus.textContent = window.formatFriendlyError(error);
                 loginStatus.dataset.kind = 'error';
             } }, 'Signing in...');
         });

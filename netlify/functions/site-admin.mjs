@@ -1,6 +1,6 @@
 import { config, db, json, manager, cleanString, verifyDeviceToken, enforceRequest, summarizeLedger, hashTreasurerPin, uploadTreasurerPhoto } from '../contributions-api.mjs';
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { isLocalDeveloperRequest, isLocalDevRuntime, localCorsPreflight, withLocalCors } from '../local-dev.mjs';
+import { isLocalDeveloperRequest, isLocalDevRuntime, localCorsPreflight, upstreamProxyTimeoutMs, withLocalCors } from '../local-dev.mjs';
 import { validDeveloperToken } from '../developer-session.mjs';
 import { authorizeB2, deleteB2FileVersions, getB2Config, getB2DownloadAuthorization, makeB2DownloadUrl } from '../b2-storage.mjs';
 import { RoomServiceClient } from 'livekit-server-sdk';
@@ -33,7 +33,7 @@ async function handleSiteAdminRequest(request) {
   const localDeveloper = isLocalDeveloperRequest(request);
   let cfg;
   let authenticatedDevice = null;
-  try { cfg = config(); } catch { return json({ error: 'Site controls are not configured.' }, 503); }
+  try { cfg = config(request); } catch { return json({ error: 'Site controls are not configured.' }, 503); }
   try {
     if (!['status','register-device','developer-login','device-state','device-session', ...managerActions].includes(action) && !action?.startsWith('developer-')) {
       const gate = await enforceRequest(request);
@@ -214,7 +214,10 @@ async function handleSiteAdminRequest(request) {
       const apiSecret = process.env.LIVEKIT_API_SECRET?.trim();
       const roomName = process.env.LIVEKIT_ROOM_NAME?.trim() || 'drama-team-family';
       if (!serverUrl || !apiKey || !apiSecret) return json({ error: 'Live meeting controls are not configured.' }, 503);
-      const livekit = new RoomServiceClient(serverUrl, apiKey, apiSecret);
+      const upstreamTimeoutMs = upstreamProxyTimeoutMs(request);
+      const livekit = new RoomServiceClient(serverUrl, apiKey, apiSecret, upstreamTimeoutMs
+        ? { requestTimeout: upstreamTimeoutMs / 1000 }
+        : undefined);
       const rooms = await livekit.listRooms([roomName]);
       if (rooms.length) await livekit.deleteRoom(roomName);
       const endedSession = await db(cfg, 'rpc/complete_active_meeting_session', '', { method: 'POST', body: '{}' });

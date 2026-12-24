@@ -1047,7 +1047,7 @@
             if (!startMeetingButton || checkingMeetingStatus) return;
             checkingMeetingStatus = true;
             try {
-                const response = await fetch("/.netlify/functions/livekit-status", {
+                const response = await fetch(window.getApiUrl("/.netlify/functions/livekit-status"), {
                     headers: { Accept: "application/json" },
                     cache: "no-store"
                 });
@@ -1093,7 +1093,7 @@
             }
             button.disabled = true;
             try {
-                const response = await fetch("/.netlify/functions/site-admin", {
+                const response = await fetch(window.getApiUrl("/.netlify/functions/site-admin"), {
                     method: "POST", headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ action: "set_meeting_schedule", scheduled_at: scheduledAt.toISOString(), sessionToken: managerSessionToken })
                 });
@@ -1117,7 +1117,7 @@
             const button = event.currentTarget;
             button.disabled = true;
             try {
-                const response = await fetch("/.netlify/functions/site-admin", {
+                const response = await fetch(window.getApiUrl("/.netlify/functions/site-admin"), {
                     method: "POST", headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ action: "cancel_meeting_schedule", sessionToken: managerSessionToken })
                 });
@@ -1212,7 +1212,7 @@
         const contributionStatus = document.getElementById('contributionStatus');
         function contributionNotice(message, kind='success') { contributionStatus.textContent=kind==='error'&&window.formatFriendlyError?window.formatFriendlyError(message):message; contributionStatus.dataset.kind=kind; contributionStatus.scrollIntoView({behavior:'smooth',block:'center'}); contributionStatus.focus({preventScroll:true}); }
         const contributionApi = async body => {
-            const response = await fetch('/.netlify/functions/contributions', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...body,sessionToken:managerSessionToken}) });
+            const response = await fetch(window.getApiUrl('/.netlify/functions/contributions'), { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...body,sessionToken:managerSessionToken}) });
             const result = await response.json(); if (response.status === 401) window.dtmManagerSessionRejected?.(); if (!response.ok) throw window.dtfResponseError(result.error || 'Request failed.', response); return result;
         };
         const approvedLedgerWrap = document.querySelector('.contribution-ledger-wrap');
@@ -1428,7 +1428,7 @@
         }
 
         async function moderateMeeting(action, identity, extra = {}) {
-            const response = await fetch("/.netlify/functions/livekit-moderate", {
+            const response = await fetch(window.getApiUrl("/.netlify/functions/livekit-moderate"), {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ action, identity, sessionToken: managerSessionToken, ...extra })
@@ -1497,8 +1497,8 @@
             if (!managerSessionToken || attendanceRefreshInProgress) return;
             attendanceRefreshInProgress = true;
             try {
-                await fetch("/.netlify/functions/livekit-status", { headers: { Accept: "application/json" }, cache: "no-store" });
-                const response = await fetch("/.netlify/functions/site-admin", {
+                await fetch(window.getApiUrl("/.netlify/functions/livekit-status"), { headers: { Accept: "application/json" }, cache: "no-store" });
+                const response = await fetch(window.getApiUrl("/.netlify/functions/site-admin"), {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ action: "meeting-attendance-current", sessionToken: managerSessionToken }),
@@ -1551,7 +1551,7 @@
             if (!managerSessionToken || !window.confirm("End the live meeting for everyone?")) return;
             endMeetingButton.disabled = true;
             try {
-                const response = await fetch("/.netlify/functions/site-admin", {
+                const response = await fetch(window.getApiUrl("/.netlify/functions/site-admin"), {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ action: "end_meeting", sessionToken: managerSessionToken })
@@ -1590,7 +1590,7 @@
             if (!window.confirm("Clear the live meeting chat for everyone?")) return;
             clearMeetingChatButton.disabled = true;
             try {
-                const response = await fetch("/.netlify/functions/meeting-chat", {
+                const response = await fetch(window.getApiUrl("/.netlify/functions/meeting-chat"), {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ action: "clear", sessionToken: managerSessionToken })
@@ -2177,7 +2177,7 @@
         }
 
         async function deleteMediaOnServer(mediaType, ids, { skipStorage = false } = {}) {
-            const response = await fetch("/.netlify/functions/gallery-media-delete", {
+            const response = await fetch(window.getApiUrl("/.netlify/functions/gallery-media-delete"), {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({

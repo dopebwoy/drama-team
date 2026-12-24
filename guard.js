@@ -68,16 +68,37 @@
     if (response?.status) failure.status = response.status;
     return failure;
   };
+  window.getApiUrl = function(path) {
+    const isLiveServer = typeof location !== 'undefined'
+      && location.port === '5500'
+      && ['localhost', '127.0.0.1'].includes(location.hostname);
+    if (!isLiveServer || path == null) return path;
+    const inputUrl = path instanceof Request ? path.url : path instanceof URL ? path.href : String(path);
+    try {
+      const url = new URL(inputUrl, location.href);
+      const isLiveServerOrigin = ['http://localhost:5500', 'http://127.0.0.1:5500'].includes(url.origin);
+      if (!isLiveServerOrigin || !url.pathname.startsWith('/.netlify/functions/')) return path;
+      return `http://127.0.0.1:8888${url.pathname}${url.search}${url.hash}`;
+    } catch {
+      return path;
+    }
+  };
   const nativeFetch = window.fetch?.bind(window);
   if (nativeFetch && !window.__dtfFriendlyFetchInstalled) {
     window.__dtfFriendlyFetchInstalled = true;
-    window.fetch = (...args) => nativeFetch(...args).catch(error => {
-      if (error?.name === 'AbortError' && !/timed? ?out/i.test(error?.message || '')) throw error;
-      const friendly = window.formatFriendlyError(error);
-      const wrapped = new Error(friendly, { cause: error });
-      wrapped.name = error?.name || 'Error';
-      throw wrapped;
-    });
+    window.fetch = (input, init) => {
+      const resolvedInput = window.getApiUrl(input);
+      const routedInput = resolvedInput === input
+        ? input
+        : input instanceof Request ? new Request(resolvedInput, input) : resolvedInput;
+      return nativeFetch(routedInput, init).catch(error => {
+        if (error?.name === 'AbortError' && !/timed? ?out/i.test(error?.message || '')) throw error;
+        const friendly = window.formatFriendlyError(error);
+        const wrapped = new Error(friendly, { cause: error });
+        wrapped.name = error?.name || 'Error';
+        throw wrapped;
+      });
+    };
   }
   window.withButtonLoading = async function(button, asyncFn, loadingLabel = 'Loading...') {
     if (!button || button.dataset.dtfLoading === 'true') return;
@@ -273,7 +294,7 @@
       displayName: localStorage.getItem('name') || sessionStorage.getItem('dtm_name') || 'Visitor',
       pagePath: location.pathname || '/'
     };
-    const response = await fetch('/.netlify/functions/site-admin', {
+    const response = await fetch(window.getApiUrl('/.netlify/functions/site-admin'), {
       method: 'POST', keepalive,
       headers: { 'Content-Type': 'application/json', 'x-dtf-device-id': deviceId, 'x-dtf-device-token': deviceToken },
       body: JSON.stringify(payload)
@@ -307,7 +328,7 @@
     try {
       const name = localStorage.getItem('name') || sessionStorage.getItem('dtm_name') || 'Visitor';
       const role = getManagerSessionToken() ? 'umukomite' : 'member';
-      const response = await guardFetch('/.netlify/functions/site-admin', {
+      const response = await guardFetch(window.getApiUrl('/.netlify/functions/site-admin'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'register-device', deviceId, name, role })
@@ -332,9 +353,9 @@
       pagePath: location.pathname || '/'
     });
     const blob = new Blob([payload], { type: 'application/json' });
-    const sent = navigator.sendBeacon?.('/.netlify/functions/site-admin', blob) === true;
+    const sent = navigator.sendBeacon?.(window.getApiUrl('/.netlify/functions/site-admin'), blob) === true;
     if (!sent) {
-      void fetch('/.netlify/functions/site-admin', {
+      void fetch(window.getApiUrl('/.netlify/functions/site-admin'), {
         method: 'POST', keepalive: true,
         headers: { 'Content-Type': 'application/json' }, body: payload
       }).catch(() => {});
@@ -368,7 +389,7 @@
     const token = getManagerSessionToken();
     if (!token) return;
     try {
-      const response = await guardFetch('/.netlify/functions/site-admin', {
+      const response = await guardFetch(window.getApiUrl('/.netlify/functions/site-admin'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'manager-state', sessionToken: token })
@@ -390,7 +411,7 @@
     const token = getManagerSessionToken();
     if (!token) { rejectManagerSession(); return false; }
     try {
-      const response = await guardFetch('/.netlify/functions/site-admin', {
+      const response = await guardFetch(window.getApiUrl('/.netlify/functions/site-admin'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'manager-state', sessionToken: token })
@@ -405,7 +426,7 @@
       const role = getManagerSessionToken() ? 'umukomite' : 'member';
       let token = localStorage.getItem(tokenKey);
       if (!token) {
-        const res = await guardFetch('/.netlify/functions/site-admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'register-device', deviceId, name, role }) });
+        const res = await guardFetch(window.getApiUrl('/.netlify/functions/site-admin'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'register-device', deviceId, name, role }) });
         const result = await res.json().catch(() => ({}));
         if (!res.ok) {
           if (result.blocked || (pageName === 'meeting.html' && result.bannedFromMeet)) {
@@ -420,9 +441,9 @@
           writeCache(state); lockPage(deniedMessage(state)); return;
         }
       }
-      let res = await guardFetch(`/.netlify/functions/site-admin?action=status&deviceId=${encodeURIComponent(deviceId)}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+      let res = await guardFetch(window.getApiUrl(`/.netlify/functions/site-admin?action=status&deviceId=${encodeURIComponent(deviceId)}`), { headers: token ? { Authorization: `Bearer ${token}` } : {} });
       if (res.status === 401 && token) {
-        const refreshResponse = await guardFetch('/.netlify/functions/site-admin', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'register-device',deviceId,name,role}) });
+        const refreshResponse = await guardFetch(window.getApiUrl('/.netlify/functions/site-admin'), { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'register-device',deviceId,name,role}) });
         const refreshed = await refreshResponse.json().catch(() => ({}));
         if (!refreshResponse.ok) {
           if (refreshed.blocked || (pageName === 'meeting.html' && refreshed.bannedFromMeet)) {
@@ -436,7 +457,7 @@
           const state = { blocked: refreshed.blocked === true, paused: false, bannedFromMeet: refreshed.bannedFromMeet === true, whatsappUrl: null };
           writeCache(state); lockPage(deniedMessage(state)); return;
         }
-        res = await guardFetch(`/.netlify/functions/site-admin?action=status&deviceId=${encodeURIComponent(deviceId)}`, { headers:{Authorization:`Bearer ${token}`} });
+        res = await guardFetch(window.getApiUrl(`/.netlify/functions/site-admin?action=status&deviceId=${encodeURIComponent(deviceId)}`), { headers:{Authorization:`Bearer ${token}`} });
       }
       if (!res.ok) {
         const error = await res.json().catch(() => ({}));

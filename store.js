@@ -57,7 +57,7 @@ window.dataLayer = window.dataLayer || [];
             if (!startMeetingButton || checkingMeetingStatus) return;
             checkingMeetingStatus = true;
             try {
-                const response = await fetch("/.netlify/functions/livekit-status", {
+                const response = await fetch(window.getApiUrl("/.netlify/functions/livekit-status"), {
                     headers: { Accept: "application/json" },
                     cache: "no-store"
                 });
@@ -243,7 +243,7 @@ window.dataLayer = window.dataLayer || [];
 
         async function loadGroupLikes() {
             try {
-                const response = await fetch("/.netlify/functions/gallery-like", { headers: likeRequestHeaders(), cache: "no-store" });
+                const response = await fetch(window.getApiUrl("/.netlify/functions/gallery-like"), { headers: likeRequestHeaders(), cache: "no-store" });
                 const result = await response.json().catch(() => ({}));
                 if (!response.ok) throw window.dtfResponseError?.(result.error || "Could not load gallery reactions.", response) || new Error("Could not load gallery reactions.");
                 groupLikeStates.clear();
@@ -267,7 +267,7 @@ window.dataLayer = window.dataLayer || [];
             pendingGroupLikes.add(key);
             refreshGroupLikeButtons(title);
             try {
-                const response = await fetch("/.netlify/functions/gallery-like", {
+                const response = await fetch(window.getApiUrl("/.netlify/functions/gallery-like"), {
                     method: "POST",
                     headers: likeRequestHeaders(),
                     body: JSON.stringify({ groupTitle: title })
@@ -890,7 +890,7 @@ window.dataLayer = window.dataLayer || [];
             if (newTitle === oldTitle) return;
 
             try {
-                const response = await fetch("/.netlify/functions/gallery-group-rename", {
+                const response = await fetch(window.getApiUrl("/.netlify/functions/gallery-group-rename"), {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ oldTitle, newTitle, sessionToken: managerSessionToken })
@@ -1312,7 +1312,7 @@ window.dataLayer = window.dataLayer || [];
             const sessionToken = managerSessionToken;
             if (!sessionToken || !thumbnailBackfillTool || !thumbnailBackfillButton) return;
             try {
-                const response = await fetch("/.netlify/functions/site-admin", {
+                const response = await fetch(window.getApiUrl("/.netlify/functions/site-admin"), {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ action: "manager-state", sessionToken })
@@ -1336,7 +1336,7 @@ window.dataLayer = window.dataLayer || [];
                 let generated = 0;
                 let failed = 0;
                 try {
-                    const sessionCheck = await fetch("/.netlify/functions/site-admin", {
+                    const sessionCheck = await fetch(window.getApiUrl("/.netlify/functions/site-admin"), {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({ action: "manager-state", sessionToken })

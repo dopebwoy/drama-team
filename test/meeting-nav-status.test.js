@@ -15,7 +15,7 @@ for (const [page, buttonId] of [['umukomite.html', 'startMeetingButton'], ['stor
       : html;
     assert.match(html, new RegExp(`id="${buttonId}"[^>]*href="meeting.html"[^>]*aria-label="Start the live meeting"[^>]*title="Start the live meeting"`));
     if (page === 'store.html') assert.match(html, /<script defer src="\.\/store\.js"><\/script>/);
-    assert.match(script, /fetch\("\/.netlify\/functions\/livekit-status"/);
+    assert.match(script, /fetch\(window\.getApiUrl\("\/.netlify\/functions\/livekit-status"\)/);
     assert.match(script, /cache: "no-store"/);
     assert.match(script, /status\.active === true \|\| status\.ongoing === true \|\| participantCount > 0/);
     assert.match(script, /ongoing \? "Join Meeting" : "Start Meeting"/);
@@ -77,6 +77,7 @@ for (const [page, buttonId] of [['umukomite.html', 'startMeetingButton'], ['stor
     const window = {
       location: { href: '' },
       supabase: undefined,
+      getApiUrl: path => path,
       setInterval(handler, delay) { intervals.push({ handler, delay }); return intervals.length; }
     };
     const storage = { getItem() { return null; }, setItem() {}, removeItem() {} };

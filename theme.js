@@ -1,4 +1,21 @@
 (() => {
+  // Pages can start fetching from inline scripts before deferred guard.js runs.
+  // Keep the API URL resolver available as soon as this head script executes.
+  window.getApiUrl = window.getApiUrl || function(path) {
+    const isLiveServer = typeof location !== 'undefined'
+      && location.port === '5500'
+      && ['localhost', '127.0.0.1'].includes(location.hostname);
+    if (!isLiveServer || path == null) return path;
+    const inputUrl = path instanceof Request ? path.url : path instanceof URL ? path.href : String(path);
+    try {
+      const url = new URL(inputUrl, location.href);
+      const isLiveServerOrigin = ['http://localhost:5500', 'http://127.0.0.1:5500'].includes(url.origin);
+      if (!isLiveServerOrigin || !url.pathname.startsWith('/.netlify/functions/')) return path;
+      return `http://127.0.0.1:8888${url.pathname}${url.search}${url.hash}`;
+    } catch {
+      return path;
+    }
+  };
   const key = 'dtf_theme';
   let theme = 'dark';
   try {

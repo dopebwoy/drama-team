@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 
 <head>
@@ -316,7 +316,7 @@
         const enableRemindersInput = document.getElementById('enableReminders');
         const loginStatus = document.getElementById('loginStatus');
         const public_passkey = localStorage.getItem('password') || 'drama';
-        const pushConfigPromise = fetch('/.netlify/functions/push-config')
+        const pushConfigPromise = fetch(window.getApiUrl('/.netlify/functions/push-config'))
             .then(async response => ({ ...await response.json(), ok: response.ok }))
             .catch(error => ({ ok: false, error: window.formatFriendlyError?.(error) || 'Push notifications are not configured on the website yet.' }));
 
@@ -396,7 +396,7 @@
             const subscription = await registration.pushManager.getSubscription();
             if (!subscription) throw new Error('The device is not subscribed for reminders. Turn the reminder option on again.');
 
-            const saveResponse = await fetch('/.netlify/functions/push-subscribe', {
+            const saveResponse = await fetch(window.getApiUrl('/.netlify/functions/push-subscribe'), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ subscription: subscription.toJSON() })
@@ -410,7 +410,7 @@
             const registration = await navigator.serviceWorker.getRegistration('/');
             const subscription = await registration?.pushManager.getSubscription();
             if (subscription) {
-                const response = await fetch('/.netlify/functions/push-unsubscribe', {
+                const response = await fetch(window.getApiUrl('/.netlify/functions/push-unsubscribe'), {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ endpoint: subscription.endpoint })
@@ -476,7 +476,7 @@
             localStorage.setItem('name', record.name);
             const deviceId = window.dtfDeviceId || localStorage.getItem('dtf_device_id');
             if (deviceId) {
-                const deviceResponse = await fetch('/.netlify/functions/site-admin', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ action:'register-device', deviceId, name:record.name, role }) });
+                const deviceResponse = await fetch(window.getApiUrl('/.netlify/functions/site-admin'), { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ action:'register-device', deviceId, name:record.name, role }) });
                 if (deviceResponse.ok) {
                     const device = await deviceResponse.json();
                     localStorage.setItem('dtf_device_token', device.token);
@@ -538,7 +538,7 @@
             }
 
             await window.withButtonLoading(loginForm.querySelector('button[type="submit"]'), async () => { try {
-                const response = await fetch('/.netlify/functions/manager-login', {
+                const response = await fetch(window.getApiUrl('/.netlify/functions/manager-login'), {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({

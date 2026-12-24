@@ -24,7 +24,7 @@ test('reload auto-rejoins saved, unexpired sessions with the saved name and role
   assert.match(meeting, /requestedRole = rejoinState\?\.role \|\|/);
   assert.match(meeting, /setStatus\('Reconnecting to live meeting…'\)/);
   assert.match(meeting, /form\.requestSubmit\(\)/);
-  assert.match(meeting, /fetch\('\/\.netlify\/functions\/livekit-token'/);
+  assert.match(meeting, /fetch\(window\.getApiUrl\('\/\.netlify\/functions\/livekit-token'\)\)/);
   assert.match(meeting, /if \(isAutomaticRejoin\)\s*\{\s*clearActiveMeetingState\(\);\s*autoRejoinState = null;/);
 });
 

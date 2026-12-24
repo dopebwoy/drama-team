@@ -1,22 +1,29 @@
 import { createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto';
 import { verifyManagerSession } from './manager-session.mjs';
+import { upstreamProxyTimeoutMs } from './local-dev.mjs';
 
 export const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }
 });
 
-export function config() {
+export function config(request) {
   const url = process.env.SUPABASE_URL?.trim();
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!url || !key) throw new Error('Supabase is not configured.');
   const parsed = new URL(url);
   if (parsed.protocol !== 'https:') throw new Error('Supabase must use HTTPS.');
-  return { url: parsed.origin, key };
+  const upstreamTimeoutMs = upstreamProxyTimeoutMs(request);
+  return { url: parsed.origin, key, ...(upstreamTimeoutMs ? { upstreamTimeoutMs } : {}) };
+}
+
+function proxyTimeoutSignal(cfg) {
+  return cfg?.upstreamTimeoutMs ? AbortSignal.timeout(cfg.upstreamTimeoutMs) : undefined;
 }
 
 export async function db(cfg, table, query = '', options = {}) {
   const response = await fetch(`${cfg.url}/rest/v1/${table}${query ? `?${query}` : ''}`, {
     ...options,
+    signal: options.signal ?? proxyTimeoutSignal(cfg),
     headers: {
       apikey: cfg.key,
       ...(cfg.key.startsWith('sb_secret_') ? {} : { Authorization: `Bearer ${cfg.key}` }),
@@ -57,12 +64,13 @@ async function storageError(response) {
 
 async function ensureTreasurerPhotoBucket(cfg) {
   const endpoint = `${cfg.url}/storage/v1/bucket/${TREASURER_PHOTO_BUCKET}`;
-  const existingResponse = await fetch(endpoint, { headers: storageHeaders(cfg) });
+  const existingResponse = await fetch(endpoint, { signal: proxyTimeoutSignal(cfg), headers: storageHeaders(cfg) });
   if (existingResponse.ok) {
     const existing = await existingResponse.json();
     if (existing?.public === true) return;
     const updated = await fetch(endpoint, {
       method: 'PUT',
+      signal: proxyTimeoutSignal(cfg),
       headers: storageHeaders(cfg, { 'Content-Type': 'application/json' }),
       body: JSON.stringify({ public: true, file_size_limit: TREASURER_PHOTO_MAX_BYTES, allowed_mime_types: ['image/jpeg', 'image/webp'] })
     });
@@ -73,6 +81,7 @@ async function ensureTreasurerPhotoBucket(cfg) {
 
   const created = await fetch(`${cfg.url}/storage/v1/bucket`, {
     method: 'POST',
+    signal: proxyTimeoutSignal(cfg),
     headers: storageHeaders(cfg, { 'Content-Type': 'application/json' }),
     body: JSON.stringify({
       id: TREASURER_PHOTO_BUCKET,
@@ -85,7 +94,7 @@ async function ensureTreasurerPhotoBucket(cfg) {
   if (created.ok) return;
   // Another simultaneous upload may have created the dedicated bucket first.
   if (created.status === 409) {
-    const afterCreate = await fetch(endpoint, { headers: storageHeaders(cfg) });
+    const afterCreate = await fetch(endpoint, { signal: proxyTimeoutSignal(cfg), headers: storageHeaders(cfg) });
     if (afterCreate.ok && (await afterCreate.json())?.public === true) return;
   }
   throw await storageError(created);
@@ -110,6 +119,7 @@ export async function uploadTreasurerPhoto(cfg, dataUrl) {
   const objectName = `${randomUUID()}.${extension}`;
   const uploaded = await fetch(`${cfg.url}/storage/v1/object/${TREASURER_PHOTO_BUCKET}/${objectName}`, {
     method: 'POST',
+    signal: proxyTimeoutSignal(cfg),
     headers: storageHeaders(cfg, {
       'Content-Type': mime,
       'Cache-Control': 'public, max-age=31536000, immutable',

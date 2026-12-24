@@ -290,7 +290,7 @@
     document.querySelector('#event h2')?.insertAdjacentHTML('afterbegin', '<span class="dtf-button-spinner" aria-hidden="true"></span> ');
     let currentEvent = null;
     let treasurer = '';
-    const api = body => fetch('/.netlify/functions/contributions', {
+    const api = body => fetch(window.getApiUrl('/.netlify/functions/contributions'), {
       method: 'POST', headers: { 'Content-Type': 'application/json', ...(window.dtfDeviceId ? { 'x-dtf-device-id': window.dtfDeviceId } : {}), ...(window.dtfDeviceToken?.() ? { 'x-dtf-device-token': window.dtfDeviceToken() } : {}) }, body: JSON.stringify(body)
     });
     function esc(value) { const node = document.createElement('span'); node.textContent = value ?? ''; return node.innerHTML; }
@@ -314,7 +314,7 @@
     async function load() {
       const box = document.getElementById('event');
       try {
-        const response = await fetch('/.netlify/functions/contributions');
+        const response = await fetch(window.getApiUrl('/.netlify/functions/contributions'));
         const data = await response.json();
         if (!response.ok) throw window.dtfResponseError(data.error || 'Could not load contributions.', response);
         currentEvent = data.event || null;

@@ -170,7 +170,7 @@ test('gallery group actions offer image upload and authorized whole-group rename
   assert.match(source, /menuButton\.setAttribute\("aria-label", "Group actions"\)/);
   assert.match(source, /addImages\.textContent = "Add images"/);
   assert.match(source, /rename\.textContent = "Rename"/);
-  assert.match(source, /fetch\("\/\.netlify\/functions\/gallery-group-rename"/);
+  assert.match(source, /fetch\(window\.getApiUrl\("\/\.netlify\/functions\/gallery-group-rename"\)/);
   assert.match(source, /event\.key !== "Escape"/);
   assert.match(css, /\.media-group-actions-menu/);
   assert.match(css, /\.media-group-actions-trigger[\s\S]*?width: 44px/);

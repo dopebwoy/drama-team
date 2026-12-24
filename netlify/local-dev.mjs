@@ -15,6 +15,25 @@ export function isLocalDevRuntime() {
     process.env.CONTEXT === 'dev';
 }
 
+function proxyIsActive() {
+  if (process.env.DTF_NO_PROXY?.trim() === '1' || process.env.NO_PROXY?.trim() === '*') return false;
+  return process.env.DTM_PROXY_ACTIVE === 'true' ||
+    ['HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy'].some(name => Boolean(process.env[name]?.trim()));
+}
+
+export function upstreamProxyTimeoutMs(request) {
+  if (!proxyIsActive()) return 0;
+  let loopbackRequest = false;
+  try { loopbackRequest = isLoopback(new URL(request?.url).hostname); } catch {}
+  const local = process.env.NODE_ENV !== 'production' || isLocalDevRuntime() || loopbackRequest;
+  return local ? 15_000 : 0;
+}
+
+export function upstreamProxyTimeoutSignal(request) {
+  const timeout = upstreamProxyTimeoutMs(request);
+  return timeout ? AbortSignal.timeout(timeout) : undefined;
+}
+
 function allowedLocalOrigin(request) {
   const origin = request.headers.get('origin');
   if (!origin || !LOCAL_ORIGINS.has(origin)) return null;

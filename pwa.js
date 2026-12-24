@@ -39,6 +39,10 @@ const INSTALLERS = {
   windows: { href: '/.netlify/functions/app-download?platform=windows', filename: 'Drama-Team-Setup.exe' }
 };
 
+function installerApiUrl(installer) {
+  return window.getApiUrl?.(installer.href) || installer.href;
+}
+
 function getInstallPlatform() {
   const ua = navigator.userAgent || '';
   const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -137,7 +141,7 @@ function showInstallGuide() {
 
 function triggerInstallerDownload(installer) {
   const link = document.createElement('a');
-  link.href = installer.href;
+  link.href = installerApiUrl(installer);
   link.download = installer.filename;
   link.hidden = true;
   document.body.append(link);
@@ -181,7 +185,7 @@ function installApp() {
     triggerInstallerDownload(INSTALLERS.android);
     const actions = [{
       label: 'Download APK Again',
-      href: INSTALLERS.android.href,
+      href: installerApiUrl(INSTALLERS.android),
       download: INSTALLERS.android.filename
     }];
     if (deferredInstallPrompt) {
@@ -214,7 +218,7 @@ function installApp() {
       steps: ['Open “Drama-Team-Setup.exe” from your downloads and follow the setup instructions.'],
       actions: [{
         label: 'Download Windows Installer (.exe)',
-        href: INSTALLERS.windows.href,
+        href: installerApiUrl(INSTALLERS.windows),
         download: INSTALLERS.windows.filename
       }]
     });

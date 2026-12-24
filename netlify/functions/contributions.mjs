@@ -10,7 +10,7 @@ export default async function handler(request) {
     try { body = await request.json(); } catch { return json({ error: 'Request body must be valid JSON.' }, 400); }
   }
   let cfg;
-  try { cfg = config(); } catch { return json({ error: 'Contributions are not configured.' }, 503); }
+  try { cfg = config(request); } catch { return json({ error: 'Contributions are not configured.' }, 503); }
   try {
     const requestDeviceId = request.headers.get('x-dtf-device-id') || '';
     const activityDeviceId = /^[0-9a-f-]{36}$/i.test(requestDeviceId) && verifyDeviceToken(requestDeviceId, request.headers.get('x-dtf-device-token')) ? requestDeviceId : null;

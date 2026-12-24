@@ -27,7 +27,7 @@ export async function logSiteActivity(cfg, entry) {
     const authHeaders = key.startsWith('sb_secret_') ? {} : { Authorization: `Bearer ${key}` };
     const response = await fetch(`${url}/rest/v1/site_activity_logs`, {
       method: 'POST',
-      signal: AbortSignal.timeout(2_500),
+      signal: AbortSignal.timeout(cfg.upstreamTimeoutMs || 2_500),
       headers: { apikey: key, ...authHeaders, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
       body: JSON.stringify(row)
     });

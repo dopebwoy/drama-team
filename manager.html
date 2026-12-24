@@ -104,7 +104,7 @@
     }
 
     async function requestInbox(action, details = {}) {
-      const response = await fetch('/.netlify/functions/contact-messages', {
+      const response = await fetch(window.getApiUrl('/.netlify/functions/contact-messages'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
         body: JSON.stringify({ action, sessionToken: managerSessionToken, ...details })

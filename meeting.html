@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="en">
 
 <head>
@@ -1821,7 +1821,7 @@
       if (!isInRoom || !message || message.length > 500) return;
       chatSendButton.disabled = true;
       try {
-        const response = await fetch('/.netlify/functions/meeting-chat', {
+        const response = await fetch(window.getApiUrl('/.netlify/functions/meeting-chat'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1866,7 +1866,7 @@
     async function sendAttendanceAction(action, details = {}, keepalive = false) {
       const deviceId = localStorage.getItem('dtf_device_id') || '';
       const deviceToken = localStorage.getItem('dtf_device_token') || '';
-      const response = await fetch('/.netlify/functions/site-admin', {
+      const response = await fetch(window.getApiUrl('/.netlify/functions/site-admin'), {
         method: 'POST',
         keepalive,
         headers: {
@@ -1960,7 +1960,7 @@
 
     async function refreshMeetingControlState() {
       try {
-        const response = await fetch('/.netlify/functions/livekit-moderate', {
+        const response = await fetch(window.getApiUrl('/.netlify/functions/livekit-moderate'), {
           method: 'POST', headers: meetingModerationHeaders(),
           body: JSON.stringify({
             action: 'meeting-state',
@@ -1994,7 +1994,7 @@
       pauseTogglePending = true;
       updateMeetingPauseUi();
       try {
-        const response = await fetch('/.netlify/functions/livekit-moderate', {
+        const response = await fetch(window.getApiUrl('/.netlify/functions/livekit-moderate'), {
           method: 'POST', headers: meetingModerationHeaders(),
           body: JSON.stringify({
             action: 'set-meeting-paused', paused,
@@ -2055,7 +2055,7 @@
 
     async function refreshScheduledMeetingNotice() {
       try {
-        const response = await fetch('/.netlify/functions/livekit-status', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+        const response = await fetch(window.getApiUrl('/.netlify/functions/livekit-status'), { headers: { Accept: 'application/json' }, cache: 'no-store' });
         if (!response.ok) return;
         const status = await response.json();
         applyMeetingPauseState(status.meetingPaused === true, status.pauseChangedBy, status.pauseUpdatedAt);
@@ -2646,7 +2646,7 @@
       buttons.forEach(button => { button.disabled = true; });
       let removalSucceeded = false;
       try {
-        const response = await fetch('/.netlify/functions/livekit-moderate', {
+        const response = await fetch(window.getApiUrl('/.netlify/functions/livekit-moderate'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action, identity: participant.identity, sessionToken: managerSessionToken })
@@ -2731,7 +2731,7 @@
 
     async function checkConfiguration() {
       try {
-        const response = await fetch('/.netlify/functions/livekit-token');
+        const response = await fetch(window.getApiUrl('/.netlify/functions/livekit-token'));
         const result = await response.json();
         if (!response.ok) throw window.dtfResponseError(result.message || 'LiveKit environment variables are missing.', response);
         setStatus(`Ready to connect to room ☺️${result.roomName}🔛.`, 'success');
@@ -2941,7 +2941,7 @@
       setStatus(isAutomaticRejoin ? 'Reconnecting to live meeting…' : 'Getting a secure room token\u2026');
       try {
       await window.withButtonLoading(joinButton, async () => { try {
-        const response = await fetch('/.netlify/functions/livekit-token', {
+        const response = await fetch(window.getApiUrl('/.netlify/functions/livekit-token'), {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             name: nameInput.value.trim(),

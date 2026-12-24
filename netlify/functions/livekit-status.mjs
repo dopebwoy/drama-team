@@ -1,6 +1,7 @@
 import { RoomServiceClient } from 'livekit-server-sdk';
 import { config, db } from '../contributions-api.mjs';
 import { readMeetingPauseState } from '../meeting-pause.mjs';
+import { upstreamProxyTimeoutMs } from '../local-dev.mjs';
 
 const SCHEDULE_KEY = 'scheduled_meeting';
 const EXTENSION_MS = 30 * 60 * 1000;
@@ -26,13 +27,16 @@ export default async function handler(request) {
   }
 
   try {
-    const livekit = new RoomServiceClient(serverUrl, apiKey, apiSecret);
+    const upstreamTimeoutMs = upstreamProxyTimeoutMs(request);
+    const livekit = new RoomServiceClient(serverUrl, apiKey, apiSecret, upstreamTimeoutMs
+      ? { requestTimeout: upstreamTimeoutMs / 1000 }
+      : undefined);
     const rooms = await livekit.listRooms([roomName]);
     const participants = rooms.length ? await livekit.listParticipants(roomName) : [];
     const participantCount = participants.length;
     const active = participantCount > 0;
     const meetingPause = await readMeetingPauseState();
-    const cfg = config();
+    const cfg = config(request);
     const rows = await db(cfg, 'site_settings', `select=value&key=eq.${SCHEDULE_KEY}&limit=1`);
     const scheduleRow = rows?.[0] || null;
     const attendance = await updateMeetingAttendance(cfg, active);

@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 
 <head>
@@ -955,7 +955,7 @@
 
             async function loadOngoingEvent() {
                 try {
-                    const response = await fetch("/.netlify/functions/contributions", {
+                    const response = await fetch(window.getApiUrl("/.netlify/functions/contributions"), {
                         headers: { Accept: "application/json" },
                         cache: "no-store"
                     });
@@ -1094,7 +1094,7 @@
                 if (checking) return;
                 checking = true;
                 try {
-                    const response = await fetch("/.netlify/functions/livekit-status", {
+                    const response = await fetch(window.getApiUrl("/.netlify/functions/livekit-status"), {
                         headers: { Accept: "application/json" },
                         cache: "no-store"
                     });

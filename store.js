@@ -162,6 +162,8 @@ window.dataLayer = window.dataLayer || [];
         const previousMediaButton = document.getElementById("previousMedia");
         const nextMediaButton = document.getElementById("nextMedia");
         const downloadImageButton = document.getElementById("downloadImage");
+        const modalGroupLikeButton = document.getElementById("modalGroupLike");
+        const modalGroupLikeCount = document.getElementById("modalGroupLikeCount");
         const closeButton = document.getElementById("close");
         const logoutButton = document.getElementById("logout-button");
         const great = document.getElementById("great");
@@ -175,7 +177,11 @@ window.dataLayer = window.dataLayer || [];
         let viewerMediaType = "photos";
         let viewerMediaIndex = 0;
         let viewerLoadToken = 0;
-        let touchStartX = null;
+        let swipeStart = null;
+        let currentGroupTitle = "";
+        let currentViewerItem = null;
+        const groupLikeStates = new Map();
+        const pendingGroupLikes = new Set();
         const photoAvailabilityCache = new Map();
         const photoChecksInProgress = new Set();
         let currentStoragePath = "";
@@ -197,6 +203,97 @@ window.dataLayer = window.dataLayer || [];
                 type === "success" ? "#216e39" : "#222";
             clearTimeout(showMessage.timer);
             showMessage.timer = setTimeout(() => box.remove(), 5000);
+        }
+
+        function groupLikeKey(title) {
+            return normalizeGroupTitle(title);
+        }
+
+        function getGroupLikeState(title) {
+            return groupLikeStates.get(groupLikeKey(title)) || { like_count: 0, liked: false };
+        }
+
+        function paintGroupLikeButton(button, title) {
+            if (!button || !title) return;
+            const key = groupLikeKey(title);
+            const state = getGroupLikeState(title);
+            const heart = button.querySelector(".gallery-like-heart");
+            const count = button.querySelector(".gallery-like-count");
+            button.dataset.groupTitle = title;
+            button.classList.toggle("is-liked", state.liked);
+            button.classList.toggle("is-pending", pendingGroupLikes.has(key));
+            button.setAttribute("aria-pressed", String(state.liked));
+            button.setAttribute("aria-label", `${state.liked ? "Unlike" : "Like"} ${title}; ${state.like_count} total reactions`);
+            button.disabled = pendingGroupLikes.has(key);
+            if (heart) heart.textContent = state.liked ? "💚" : "♡";
+            if (count) count.textContent = String(state.like_count);
+        }
+
+        function refreshGroupLikeButtons(title) {
+            document.querySelectorAll(".gallery-like-button").forEach(button => {
+                if (groupLikeKey(button.dataset.groupTitle) === groupLikeKey(title)) paintGroupLikeButton(button, title);
+            });
+        }
+
+        function likeRequestHeaders() {
+            const deviceId = window.dtfDeviceId || localStorage.getItem("dtf_device_id") || "";
+            const deviceToken = window.dtfDeviceToken?.() || localStorage.getItem("dtf_device_token") || "";
+            return { Accept: "application/json", "Content-Type": "application/json", "x-dtf-device-id": deviceId, "x-dtf-device-token": deviceToken };
+        }
+
+        async function loadGroupLikes() {
+            try {
+                const response = await fetch("/.netlify/functions/gallery-like", { headers: likeRequestHeaders(), cache: "no-store" });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) throw window.dtfResponseError?.(result.error || "Could not load gallery reactions.", response) || new Error("Could not load gallery reactions.");
+                groupLikeStates.clear();
+                for (const group of result.groups || []) {
+                    const key = groupLikeKey(group.group_title);
+                    if (!key) continue;
+                    groupLikeStates.set(key, { like_count: Math.max(0, Number(group.like_count) || 0), liked: group.liked_by_device === true });
+                }
+                document.querySelectorAll(".gallery-like-button").forEach(button => paintGroupLikeButton(button, button.dataset.groupTitle));
+            } catch (error) {
+                console.warn("Could not load gallery group reactions:", error);
+            }
+        }
+
+        async function toggleGroupLike(title) {
+            const key = groupLikeKey(title);
+            if (!key || pendingGroupLikes.has(key)) return;
+            const previous = { ...getGroupLikeState(title) };
+            const optimistic = { like_count: Math.max(0, previous.like_count + (previous.liked ? -1 : 1)), liked: !previous.liked };
+            groupLikeStates.set(key, optimistic);
+            pendingGroupLikes.add(key);
+            refreshGroupLikeButtons(title);
+            try {
+                const response = await fetch("/.netlify/functions/gallery-like", {
+                    method: "POST",
+                    headers: likeRequestHeaders(),
+                    body: JSON.stringify({ groupTitle: title })
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) throw window.dtfResponseError?.(result.error || "Could not update this reaction.", response) || new Error("Could not update this reaction.");
+                groupLikeStates.set(groupLikeKey(result.group_title || title), {
+                    like_count: Math.max(0, Number(result.like_count) || 0),
+                    liked: result.liked === true
+                });
+            } catch (error) {
+                groupLikeStates.set(key, previous);
+                showMessage(window.formatFriendlyError?.(error) || "Could not update this reaction. Please try again.", "error");
+            } finally {
+                pendingGroupLikes.delete(key);
+                refreshGroupLikeButtons(title);
+            }
+        }
+
+        function bindGroupLikeButton(button, title) {
+            paintGroupLikeButton(button, title);
+            button.addEventListener("click", event => {
+                event.preventDefault();
+                event.stopPropagation();
+                void toggleGroupLike(title);
+            });
         }
 
         function switchMedia(mediaType) {
@@ -825,6 +922,17 @@ window.dataLayer = window.dataLayer || [];
             count.className = "media-group-count";
             count.textContent = countLabel;
             summary.append(name, count);
+            const likeButton = document.createElement("button");
+            likeButton.type = "button";
+            likeButton.className = "gallery-like-button gallery-group-like";
+            likeButton.setAttribute("aria-pressed", "false");
+            const likeHeart = document.createElement("span");
+            likeHeart.className = "gallery-like-heart";
+            likeHeart.setAttribute("aria-hidden", "true");
+            const likeCount = document.createElement("span");
+            likeCount.className = "gallery-like-count";
+            likeButton.append(likeHeart, likeCount);
+            bindGroupLikeButton(likeButton, title);
             const actions = document.createElement("div");
             actions.className = "media-group-actions";
             const menuButton = document.createElement("button");
@@ -873,7 +981,7 @@ window.dataLayer = window.dataLayer || [];
                 closeMediaGroupMenus();
                 void renameMediaGroup(title);
             });
-            summary.append(actions);
+            summary.append(likeButton, actions);
 
             const content = document.createElement("div");
             content.className = "media-group-items";
@@ -909,7 +1017,9 @@ window.dataLayer = window.dataLayer || [];
                     content.querySelectorAll(".media-group-extra").forEach(card => card.remove());
                     renderedCount = initialCount;
                 } else {
-                    const nextEnd = Math.min(renderedCount + 5, items.length);
+                    const nextEnd = window.matchMedia("(min-width: 769px)").matches
+                        ? items.length
+                        : Math.min(renderedCount + 5, items.length);
                     for (let index = renderedCount; index < nextEnd; index++) {
                         const card = createCard(items[index]);
                         card.classList.add("media-group-extra");
@@ -1030,6 +1140,18 @@ window.dataLayer = window.dataLayer || [];
                     pendingVideoUrlRequests.delete(fileKey);
                 }
             }
+        }
+
+        async function getVideoDownloadUrl(fileKey, fileName) {
+            const response = await fetch(`${SUPABASE_URL}/functions/v1/get-upload-url`, {
+                method: "POST",
+                headers: { apikey: SUPABASE_PUBLISHABLE_KEY, "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "download", fileKey, fileName })
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) throw window.dtfResponseError(result.error || `Could not prepare download (${response.status}).`, response);
+            if (typeof result.downloadUrl !== "string" || !result.downloadUrl) throw new Error("The video download URL was empty.");
+            return result.downloadUrl;
         }
 
         function formatVideoDuration(duration) {
@@ -1361,6 +1483,12 @@ window.dataLayer = window.dataLayer || [];
                     const openViewer = () => {
                         if (imageModal.classList.contains("hidden")) openMediaViewer("videos", item);
                     };
+                    loadButton.addEventListener("click", event => {
+                        if (!window.matchMedia("(max-width: 768px)").matches) return;
+                        event.preventDefault();
+                        event.stopImmediatePropagation();
+                        openViewer();
+                    }, { capture: true });
                     frame.addEventListener("dblclick", event => {
                         if (event.target.closest("button")) return;
                         event.preventDefault();
@@ -1376,14 +1504,17 @@ window.dataLayer = window.dataLayer || [];
                         touchStart = null;
                         const moved = Math.hypot(event.clientX - start.x, event.clientY - start.y) > 18;
                         if (moved || performance.now() - start.at > 500 || event.target.closest("button")) return;
+                        if (window.matchMedia("(max-width: 768px)").matches) {
+                            event.preventDefault();
+                            openViewer();
+                            return;
+                        }
                         const now = performance.now();
                         if (now - lastTouchTapAt <= 400) {
                             lastTouchTapAt = 0;
                             event.preventDefault();
                             openViewer();
-                        } else {
-                            lastTouchTapAt = now;
-                        }
+                        } else lastTouchTapAt = now;
                     });
 
                     frame.append(player, previewBadge, loadButton);
@@ -1522,7 +1653,9 @@ window.dataLayer = window.dataLayer || [];
                     group_title: groupTitle,
                     file_key: upload.fileKey,
                     file_hash: fileHash,
-                    thumbnail_path: thumbnailPath
+                    thumbnail_path: thumbnailPath,
+                    uploader_device_id: window.dtfDeviceId || localStorage.getItem("dtf_device_id") || null,
+                    uploader_display_name: localStorage.getItem("name") || sessionStorage.getItem("dtm_name") || "Gallery uploader"
                 });
                 if (error) throw new Error(`Video uploaded, but could not save its gallery record: ${error.message}`);
             } catch (error) {
@@ -1750,7 +1883,9 @@ window.dataLayer = window.dataLayer || [];
                 createdAt: Date.now(),
                 leaseUntil: 0,
                 supabaseUrl: SUPABASE_URL,
-                publishableKey: SUPABASE_PUBLISHABLE_KEY
+                publishableKey: SUPABASE_PUBLISHABLE_KEY,
+                uploaderDeviceId: window.dtfDeviceId || localStorage.getItem("dtf_device_id") || null,
+                uploaderDisplayName: localStorage.getItem("name") || sessionStorage.getItem("dtm_name") || "Gallery uploader"
             };
 
             await savePhotoQueueItem(item);
@@ -2006,13 +2141,16 @@ window.dataLayer = window.dataLayer || [];
             const item = items[viewerMediaIndex];
             const isVideo = viewerMediaType === "videos";
             const loadToken = ++viewerLoadToken;
+            currentViewerItem = item;
+            currentGroupTitle = String(item.group_title || "Untitled uploads").trim() || "Untitled uploads";
+            paintGroupLikeButton(modalGroupLikeButton, currentGroupTitle);
 
             zoomedVideo.pause();
             zoomedVideo.removeAttribute("src");
             zoomedVideo.load();
             zoomedImage.hidden = isVideo;
             zoomedVideo.hidden = !isVideo;
-            downloadImageButton.hidden = isVideo;
+            downloadImageButton.hidden = false;
             previousMediaButton.hidden = items.length < 2;
             nextMediaButton.hidden = items.length < 2;
             mediaCaption.textContent = isVideo
@@ -2028,7 +2166,9 @@ window.dataLayer = window.dataLayer || [];
             }
 
             currentStoragePath = "";
-            currentFileName = "";
+            const videoExtension = /\.[a-z0-9]{1,10}$/i.exec(String(item.file_key || ""))?.[0] || ".mp4";
+            const videoName = safeFileName(item.title || "video").replace(/\.[a-z0-9]{1,10}$/i, "") || "video";
+            currentFileName = `${videoName}${videoExtension}`;
             getPlayableVideoUrl(item.file_key).then(url => {
                 if (loadToken !== viewerLoadToken || imageModal.classList.contains("hidden")) return;
                 zoomedVideo.src = url;
@@ -2052,6 +2192,7 @@ window.dataLayer = window.dataLayer || [];
                 ? candidate.id === item.id
                 : candidate.storage_path === item.storage_path);
             if (viewerMediaIndex < 0) return;
+            imageModal.classList.toggle("is-reels-viewer", window.matchMedia("(max-width: 768px)").matches);
             imageModal.classList.remove("hidden");
             document.body.style.overflow = "hidden";
             showCurrentMedia();
@@ -2064,35 +2205,46 @@ window.dataLayer = window.dataLayer || [];
             showCurrentMedia();
         }
 
+        modalGroupLikeButton.addEventListener("click", event => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (currentGroupTitle) void toggleGroupLike(currentGroupTitle);
+        });
+
         downloadImageButton.addEventListener("click", async () => {
-            if (!currentStoragePath) return;
+            if (!currentViewerItem) return;
+            const item = currentViewerItem;
+            const mediaType = viewerMediaType;
             const storagePath = currentStoragePath;
             const fileName = currentFileName;
 
             downloadImageButton.disabled = true;
-            downloadImageButton.textContent = "Downloading...";
+            downloadImageButton.setAttribute("aria-busy", "true");
 
             try {
-                const { data, error } = await supabaseClient.storage
-                    .from(BUCKET_NAME)
-                    .download(storagePath);
-
-                if (error) throw error;
-
-                const downloadUrl = URL.createObjectURL(data);
+                let downloadUrl;
+                let revokeUrl = false;
+                if (mediaType === "videos") {
+                    downloadUrl = await getVideoDownloadUrl(item.file_key, fileName);
+                } else {
+                    const { data, error } = await supabaseClient.storage.from(BUCKET_NAME).download(storagePath);
+                    if (error) throw error;
+                    downloadUrl = URL.createObjectURL(data);
+                    revokeUrl = true;
+                }
                 const link = document.createElement("a");
                 link.href = downloadUrl;
                 link.download = fileName;
                 document.body.appendChild(link);
                 link.click();
                 link.remove();
-                setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+                if (revokeUrl) setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
             } catch (error) {
-                console.error("Could not download image:", error);
-                showMessage("Could not download this image. Please try again.", "error");
+                console.error("Could not download media:", error);
+                showMessage("Could not download this media. Please try again.", "error");
             } finally {
                 downloadImageButton.disabled = false;
-                downloadImageButton.textContent = "Download";
+                downloadImageButton.removeAttribute("aria-busy");
             }
         });
 
@@ -2106,7 +2258,10 @@ window.dataLayer = window.dataLayer || [];
             zoomedVideo.removeAttribute("src");
             zoomedVideo.load();
             imageModal.classList.add("hidden");
+            imageModal.classList.remove("is-reels-viewer");
             zoomedImage.removeAttribute("src");
+            currentViewerItem = null;
+            currentGroupTitle = "";
             document.body.style.overflow = "";
         }
 
@@ -2115,18 +2270,23 @@ window.dataLayer = window.dataLayer || [];
         nextMediaButton.addEventListener("click", () => moveMedia(1));
 
         modalViewer.addEventListener("pointerdown", event => {
-            if (event.pointerType === "touch") touchStartX = event.clientX;
+            if (event.pointerType === "touch" && imageModal.classList.contains("is-reels-viewer") && !event.target.closest(".modal-action-rail")) {
+                swipeStart = { x: event.clientX, y: event.clientY };
+            }
         });
 
         modalViewer.addEventListener("pointerup", event => {
-            if (touchStartX === null) return;
-            const distance = event.clientX - touchStartX;
-            touchStartX = null;
-            if (Math.abs(distance) >= 55) moveMedia(distance < 0 ? 1 : -1);
+            if (!swipeStart) return;
+            const distanceX = event.clientX - swipeStart.x;
+            const distanceY = event.clientY - swipeStart.y;
+            swipeStart = null;
+            if (Math.max(Math.abs(distanceX), Math.abs(distanceY)) < 48) return;
+            const distance = Math.abs(distanceX) > Math.abs(distanceY) ? distanceX : distanceY;
+            moveMedia(distance < 0 ? 1 : -1);
         });
 
         modalViewer.addEventListener("pointercancel", () => {
-            touchStartX = null;
+            swipeStart = null;
         });
 
         imageModal.addEventListener("click", event => {
@@ -2157,6 +2317,7 @@ window.dataLayer = window.dataLayer || [];
             if (document.hidden) {
                 return;
             }
+            void loadGroupLikes();
             if (photoBatchBusy) return;
             void processPhotoQueue(true).catch(error => {
                 console.error("Could not resume pending photo uploads:", error);
@@ -2194,6 +2355,10 @@ window.dataLayer = window.dataLayer || [];
         });
 
         loadUserStatus();
+        void loadGroupLikes();
+        window.setInterval(() => {
+            if (!document.hidden && pendingGroupLikes.size === 0) void loadGroupLikes();
+        }, 30000);
         void updatePhotoQueueActions().catch(error => console.warn("Could not read failed photo uploads:", error));
         void loadPhotos().then(() => processPhotoQueue(true)).catch(error => {
             console.error("Could not restore pending photo uploads:", error);

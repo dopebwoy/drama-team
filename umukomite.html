@@ -664,6 +664,16 @@
         .meeting-scheduler-actions { display: flex; flex-wrap: wrap; gap: 8px; }
         #meetingSchedulerStatus { min-height: 1.2em; }
         .meeting-participants { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+        .meeting-attendance-panel { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
+        .meeting-attendance-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+        .meeting-attendance-heading h3 { margin: 0; font-size: 1rem; }
+        .meeting-attendance-count { color: var(--muted); font: 12px/1.4 system-ui, sans-serif; }
+        .meeting-attendance-list { display: grid; gap: 8px; }
+        .meeting-attendance-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg); font: 13px/1.4 system-ui, sans-serif; }
+        .meeting-attendance-name { font-weight: 700; overflow-wrap: anywhere; }
+        .meeting-attendance-role { color: var(--green-accent); font-size: 12px; }
+        .meeting-attendance-time { grid-column: 1 / -1; color: var(--muted); font-size: 11px; }
+        .meeting-summary .end-meeting-button { border-color: #8f3030; }
         .moderation-row {
             display: flex;
             align-items: center;
@@ -835,12 +845,17 @@
                 <div class="meeting-summary">
                     <span id="meetingCount" class="meeting-count">Checking room…</span>
                     <button class="secondary-button" id="refreshMeetingButton" type="button">Refresh</button>
+                    <button class="danger-button end-meeting-button" id="endMeetingButton" type="button">End Meeting</button>
                     <button class="danger-button" id="clearMeetingChatButton" type="button">Clear Meeting Chat</button>
                 </div>
             </div>
             <p class="meeting-status" id="meetingModerationStatus" role="status" aria-live="polite">Checking manager access…</p>
             <div class="meeting-participants" id="meetingParticipants" aria-live="polite">
                 <p class="moderation-empty">Loading active meeting participants…</p>
+            </div>
+            <div class="meeting-attendance-panel" aria-labelledby="meetingAttendanceTitle">
+                <div class="meeting-attendance-heading"><h3 id="meetingAttendanceTitle">Meeting Attendance</h3><span class="meeting-attendance-count" id="meetingAttendanceCount">Loading…</span></div>
+                <div class="meeting-attendance-list" id="meetingAttendanceList" aria-live="polite"><p class="moderation-empty">Loading attendance…</p></div>
             </div>
         </section>
 
@@ -1132,6 +1147,7 @@
         if (!supabaseClient) {
             const notice = document.createElement("p");
             notice.setAttribute("role", "alert");
+            notice.className = "umukomite-service-notice";
             notice.textContent = "The Umukomite dashboard data service is unavailable. Please try again shortly.";
             notice.style.cssText = "position:fixed;inset:12px 12px auto;z-index:2147483647;padding:14px;border:1px solid #166534;border-radius:10px;background:#302713;color:#dcfce7;font:15px/1.45 system-ui,sans-serif";
             document.querySelectorAll("button,input,select,textarea").forEach(control => { control.disabled = true; });
@@ -1172,6 +1188,9 @@
         const meetingModerationStatus = document.getElementById("meetingModerationStatus");
         const refreshMeetingButton = document.getElementById("refreshMeetingButton");
         const clearMeetingChatButton = document.getElementById("clearMeetingChatButton");
+        const endMeetingButton = document.getElementById("endMeetingButton");
+        const meetingAttendanceList = document.getElementById("meetingAttendanceList");
+        const meetingAttendanceCount = document.getElementById("meetingAttendanceCount");
         const photosTab = document.getElementById("photosTab");
         const videosTab = document.getElementById("videosTab");
         let photos = [];
@@ -1183,6 +1202,8 @@
         let toastTimer;
         let meetingRefreshInProgress = false;
         let lastMeetingParticipantsSignature = null;
+        let lastMeetingAttendanceSignature = null;
+        let attendanceRefreshInProgress = false;
 
         if (!managerSessionToken) {
             window.location.replace("login.html?role=umukomite");
@@ -1465,6 +1486,89 @@
             }
         }
 
+        function formatAttendanceTime(value) {
+            const date = new Date(value);
+            if (!Number.isFinite(date.getTime())) return "Time unavailable";
+            try { return new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Kigali", dateStyle: "medium", timeStyle: "medium" }).format(date) + " (Kigali time)"; }
+            catch { return date.toLocaleString(); }
+        }
+
+        async function refreshMeetingAttendance() {
+            if (!managerSessionToken || attendanceRefreshInProgress) return;
+            attendanceRefreshInProgress = true;
+            try {
+                await fetch("/.netlify/functions/livekit-status", { headers: { Accept: "application/json" }, cache: "no-store" });
+                const response = await fetch("/.netlify/functions/site-admin", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ action: "meeting-attendance-current", sessionToken: managerSessionToken }),
+                    cache: "no-store"
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) throw window.dtfResponseError(result.error || "Could not load meeting attendance.", response);
+                const attendance = Array.isArray(result.attendance) ? result.attendance : [];
+                const signature = JSON.stringify(attendance);
+                meetingAttendanceCount.textContent = `${attendance.length} currently in meeting`;
+                if (signature === lastMeetingAttendanceSignature) return;
+                lastMeetingAttendanceSignature = signature;
+                meetingAttendanceList.replaceChildren();
+                if (!attendance.length) {
+                    const empty = document.createElement("p");
+                    empty.className = "moderation-empty";
+                    empty.textContent = "No attendance has been recorded for the current meeting.";
+                    meetingAttendanceList.append(empty);
+                    return;
+                }
+                for (const attendee of attendance) {
+                    const row = document.createElement("article");
+                    row.className = "meeting-attendance-row";
+                    const name = document.createElement("span");
+                    name.className = "meeting-attendance-name";
+                    name.textContent = attendee.display_name || "Meeting participant";
+                    const role = document.createElement("span");
+                    role.className = "meeting-attendance-role";
+                    role.textContent = attendee.role === "umukomite" ? "Umukomite" : "Umufamiliye";
+                    const joined = document.createElement("time");
+                    joined.className = "meeting-attendance-time";
+                    joined.dateTime = attendee.joined_at || "";
+                    joined.textContent = `Joined ${formatAttendanceTime(attendee.joined_at)}`;
+                    row.append(name, role, joined);
+                    meetingAttendanceList.append(row);
+                }
+            } catch (error) {
+                meetingAttendanceCount.textContent = "Unavailable";
+                meetingAttendanceList.replaceChildren();
+                const empty = document.createElement("p");
+                empty.className = "moderation-empty";
+                empty.textContent = window.formatFriendlyError(error) || "Could not load meeting attendance.";
+                meetingAttendanceList.append(empty);
+            } finally {
+                attendanceRefreshInProgress = false;
+            }
+        }
+
+        async function endActiveMeeting() {
+            if (!managerSessionToken || !window.confirm("End the live meeting for everyone?")) return;
+            endMeetingButton.disabled = true;
+            try {
+                const response = await fetch("/.netlify/functions/site-admin", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ action: "end_meeting", sessionToken: managerSessionToken })
+                });
+                const result = await response.json().catch(() => ({}));
+                if (response.status === 401) window.dtmManagerSessionRejected?.();
+                if (!response.ok) throw window.dtfResponseError(result.error || "Could not end the live meeting.", response);
+                setMeetingStatus(result.ended ? "The meeting was ended for everyone." : "No live meeting was active.", "success");
+                lastMeetingAttendanceSignature = null;
+                await Promise.all([refreshMeetingParticipants(), refreshMeetingAttendance()]);
+            } catch (error) {
+                setMeetingStatus(error.message, "error");
+            } finally {
+                endMeetingButton.disabled = false;
+            }
+        }
+
         async function removeMeetingParticipant(participant) {
             if (participant.canRemove !== true) return;
             const displayName = participant.name || "this participant";
@@ -1504,11 +1608,16 @@
 
         refreshMeetingButton.addEventListener("click", () => window.withButtonLoading(refreshMeetingButton, refreshMeetingParticipants, "Loading..."));
         clearMeetingChatButton.addEventListener("click", () => window.withButtonLoading(clearMeetingChatButton, clearMeetingChat, "Clearing..."));
+        endMeetingButton.addEventListener("click", () => window.withButtonLoading(endMeetingButton, endActiveMeeting, "Ending..."));
         if (managerSessionToken) {
             refreshMeetingParticipants();
+            refreshMeetingAttendance();
             window.setInterval(() => {
-                if (!document.hidden) refreshMeetingParticipants();
-            }, 30000);
+                if (!document.hidden) {
+                    refreshMeetingParticipants();
+                    refreshMeetingAttendance();
+                }
+            }, 10000);
         }
 
         function showToast(message, type = "") {

@@ -1,3 +1,6 @@
+import { verifyDeviceToken } from '../contributions-api.mjs';
+import { logSiteActivity } from '../site-activity.mjs';
+
 const MAX_BODY_LENGTH = 12_000;
 
 function json(body, status = 200) {
@@ -89,6 +92,15 @@ export default async function handler(request) {
 
   try {
     const saved = await insertContactMessage(config, { name, email, message });
+    const deviceId = request.headers.get('x-dtf-device-id') || '';
+    const deviceToken = request.headers.get('x-dtf-device-token') || '';
+    const signedDeviceId = /^[0-9a-f-]{36}$/i.test(deviceId) && verifyDeviceToken(deviceId, deviceToken) ? deviceId : null;
+    let pagePath = '/contact.html';
+    try {
+      const referer = request.headers.get('referer');
+      if (referer) pagePath = new URL(referer).pathname || pagePath;
+    } catch {}
+    await logSiteActivity(config, { deviceId: signedDeviceId, actorName: name, actionType: 'Contact Message', targetDetail: 'Contact form message received', pagePath });
     return json({ ok: true, id: saved?.id || null, message: 'Your message was saved.' });
   } catch (error) {
     console.error('Contact form submission failed:', error.message);

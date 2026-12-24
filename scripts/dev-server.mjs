@@ -2,7 +2,6 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import tokenHandler from '../netlify/functions/livekit-token.mjs';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 try {
@@ -11,6 +10,27 @@ try {
   if (error.code !== 'ENOENT') throw error;
 }
 process.env.DTM_LOCAL_DEV = 'true';
+
+// Keep this list in sync with the callable Netlify functions. The scheduled
+// send-quarterly-reminders function is intentionally not an HTTP endpoint.
+const functionRoutes = new Set([
+  'app-download',
+  'contact-submit',
+  'contact-messages',
+  'gallery-group-rename',
+  'gallery-like',
+  'gallery-media-delete',
+  'livekit-token',
+  'livekit-status',
+  'livekit-moderate',
+  'meeting-chat',
+  'manager-login',
+  'push-config',
+  'push-subscribe',
+  'push-unsubscribe',
+  'contributions',
+  'site-admin'
+]);
 
 const contentTypes = {
   '.html': 'text/html; charset=utf-8',
@@ -74,16 +94,13 @@ async function serveFunction(request, response, handler) {
 const server = createServer(async (request, response) => {
   try {
     const pathname = new URL(request.url, 'http://localhost').pathname;
-    const functionMatch = pathname.match(/^\/.netlify\/functions\/(app-download|contact-submit|contact-messages|gallery-media-delete|livekit-token|livekit-status|livekit-moderate|manager-login|push-config|push-subscribe|push-unsubscribe|contributions|site-admin)$/);
-    if (functionMatch) {
-      const functionModule = functionMatch[1] === 'livekit-token'
-        ? { default: tokenHandler }
-        : await import(`../netlify/functions/${functionMatch[1]}.mjs`);
+    const functionName = pathname === '/api/livekit-token'
+      ? 'livekit-token'
+      : pathname.match(/^\/\.netlify\/functions\/([a-z0-9-]+)$/i)?.[1];
+    if (functionName && functionRoutes.has(functionName)) {
+      // Import functions only after .env has populated process.env above.
+      const functionModule = await import(`../netlify/functions/${functionName}.mjs`);
       await serveFunction(request, response, functionModule.default);
-      return;
-    }
-    if (pathname === '/api/livekit-token') {
-      await serveFunction(request, response, tokenHandler);
       return;
     }
     if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -121,8 +138,9 @@ const server = createServer(async (request, response) => {
       return;
     }
     console.error('Local dev server request failed:', error);
-    response.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
-    response.end('Local server error');
+    const message = typeof error?.message === 'string' ? error.message.trim().slice(0, 240) : '';
+    response.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    response.end(JSON.stringify({ error: message || 'Local server or database configuration error.' }));
   }
 });
 

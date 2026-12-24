@@ -1,4 +1,4 @@
-const CACHE_NAME = 'drama-team-shell-v10';
+const CACHE_NAME = 'drama-team-shell-v11';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -370,7 +370,9 @@ async function uploadPendingPhotoInBackground(item) {
       storage_path: item.storagePath,
       uploaded_by: 'anonymous',
       file_hash: item.fileHash,
-      file_size: item.fileSize
+      file_size: item.fileSize,
+      uploader_device_id: item.uploaderDeviceId || null,
+      uploader_display_name: item.uploaderDisplayName || 'Gallery uploader'
     })
   });
   if (response.status === 409) {

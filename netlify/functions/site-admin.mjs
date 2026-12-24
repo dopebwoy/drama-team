@@ -1,8 +1,10 @@
 import { config, db, json, manager, cleanString, verifyDeviceToken, enforceRequest, summarizeLedger, hashTreasurerPin, uploadTreasurerPhoto } from '../contributions-api.mjs';
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { isLocalDeveloperRequest, localCorsPreflight, withLocalCors } from '../local-dev.mjs';
+import { isLocalDeveloperRequest, isLocalDevRuntime, localCorsPreflight, withLocalCors } from '../local-dev.mjs';
 import { validDeveloperToken } from '../developer-session.mjs';
 import { authorizeB2, deleteB2FileVersions, getB2Config, getB2DownloadAuthorization, makeB2DownloadUrl } from '../b2-storage.mjs';
+import { RoomServiceClient } from 'livekit-server-sdk';
+import { cleanActivityPagePath, logSiteActivity } from '../site-activity.mjs';
 
 function developerOk(body) {
   const expected = process.env.DEV_MASTER_KEY?.trim();
@@ -24,17 +26,19 @@ async function handleSiteAdminRequest(request) {
   let body = {};
   if (request.method === 'POST') try { body = await request.json(); } catch { return json({ error: 'Invalid JSON.' }, 400); }
   const action = request.method === 'GET' ? new URL(request.url).searchParams.get('action') : body.action;
-  const managerActions = ['manager-state', 'set_meeting_schedule', 'cancel_meeting_schedule'];
-  if (['set_meeting_schedule', 'cancel_meeting_schedule'].includes(action) && request.method !== 'POST') {
-    return json({ error: 'Meeting schedule changes require POST.' }, 405);
+  const managerActions = ['manager-state', 'set_meeting_schedule', 'cancel_meeting_schedule', 'end_meeting', 'meeting-attendance-current'];
+  if (['set_meeting_schedule', 'cancel_meeting_schedule', 'end_meeting', 'meeting-attendance-current', 'meeting-attendance-join', 'meeting-attendance-leave', 'device-session'].includes(action) && request.method !== 'POST') {
+    return json({ error: 'This meeting action requires POST.' }, 405);
   }
   const localDeveloper = isLocalDeveloperRequest(request);
   let cfg;
+  let authenticatedDevice = null;
   try { cfg = config(); } catch { return json({ error: 'Site controls are not configured.' }, 503); }
   try {
-    if (!['status','register-device','developer-login','device-state', ...managerActions].includes(action) && !action?.startsWith('developer-')) {
+    if (!['status','register-device','developer-login','device-state','device-session', ...managerActions].includes(action) && !action?.startsWith('developer-')) {
       const gate = await enforceRequest(request);
       if (gate.error) return gate.error;
+      authenticatedDevice = gate.deviceId ? { id: gate.deviceId, record: gate.device } : null;
     }
     if (action === 'status') {
       const deviceId = request.method === 'GET' ? new URL(request.url).searchParams.get('deviceId') : body.deviceId;
@@ -64,6 +68,59 @@ async function handleSiteAdminRequest(request) {
       const state = rows?.[0];
       if (!state) return json({ error: 'This device could not be registered.' }, 503);
       return json({ token: issueDeviceToken(deviceId), blocked: state?.is_blocked === true, bannedFromMeet: state?.is_banned_from_meet === true });
+    }
+    if (action === 'device-session') {
+      const deviceId = cleanString(body.deviceId || request.headers.get('x-dtf-device-id'), 36);
+      const headerDeviceId = cleanString(request.headers.get('x-dtf-device-id'), 36);
+      const deviceToken = body.deviceToken || request.headers.get('x-dtf-device-token');
+      if (!/^[0-9a-f-]{36}$/i.test(deviceId) || (headerDeviceId && headerDeviceId !== deviceId) || !verifyDeviceToken(deviceId, deviceToken)) {
+        return json({ error: 'A valid signed device is required to track this visit.' }, 401);
+      }
+      const registered = (await db(cfg, 'device_registry', `select=name,is_blocked&device_id=eq.${deviceId}&limit=1`))?.[0];
+      if (!registered) return json({ error: 'This device is not registered.' }, 401);
+      if (registered.is_blocked === true) return json({ error: 'This device is blocked.' }, 403);
+      const event = body.event;
+      const sessionId = cleanString(body.sessionId, 36);
+      if (!['start', 'ping', 'leave'].includes(event) || !/^[0-9a-f-]{36}$/i.test(sessionId)) {
+        return json({ error: 'A valid visit event and session ID are required.' }, 400);
+      }
+      const displayName = cleanString(body.displayName, 80) || cleanString(registered.name, 80) || 'Visitor';
+      const pagePath = cleanActivityPagePath(body.pagePath);
+      const now = new Date();
+      if (event === 'start') {
+        const enteredAt = now.toISOString();
+        const rows = await db(cfg, 'device_sessions', 'on_conflict=id&select=id', {
+          method: 'POST',
+          headers: { Prefer: 'resolution=ignore-duplicates,return=representation' },
+          body: JSON.stringify({
+            id: sessionId, device_id: deviceId, display_name: displayName,
+            page_path: pagePath, entered_at: enteredAt, last_ping_at: enteredAt,
+            left_at: null, duration_seconds: 0
+          })
+        });
+        if (!rows?.length) return json({ error: 'This page visit could not be started.' }, 503);
+        await logSiteActivity(cfg, { deviceId, actorName: displayName, actionType: 'Page Visit Started', targetDetail: pagePath, pagePath });
+        return json({ ok: true, enteredAt });
+      }
+      const visit = (await db(cfg, 'device_sessions', `select=entered_at,left_at&id=eq.${sessionId}&device_id=eq.${deviceId}&limit=1`))?.[0];
+      if (!visit) return json({ error: 'This page visit was not found.' }, 404);
+      if (visit.left_at) return json({ ok: true, alreadyLeft: true });
+      const enteredAt = Date.parse(visit.entered_at);
+      if (!Number.isFinite(enteredAt)) return json({ error: 'This page visit has an invalid start time.' }, 503);
+      const fields = {
+        last_ping_at: now.toISOString(),
+        duration_seconds: Math.max(0, Math.floor((now.getTime() - enteredAt) / 1000))
+      };
+      if (event === 'leave') fields.left_at = now.toISOString();
+      await db(cfg, 'device_sessions', `id=eq.${sessionId}&device_id=eq.${deviceId}&left_at=is.null`, {
+        method: 'PATCH',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify(fields)
+      });
+      if (event === 'leave') {
+        await logSiteActivity(cfg, { deviceId, actorName: displayName, actionType: 'Page Visit Ended', targetDetail: `${pagePath} · ${fields.duration_seconds}s`, pagePath });
+      }
+      return json({ ok: true, durationSeconds: fields.duration_seconds });
     }
     if (action === 'developer-login') {
       if (!localDeveloper && !developerOk(body)) return json({ error: 'Developer key rejected.' }, 401);
@@ -106,6 +163,62 @@ async function handleSiteAdminRequest(request) {
         headers: { Prefer: 'return=minimal' }
       });
       return json({ ok: true, scheduled: null });
+    }
+    if (action === 'meeting-attendance-join') {
+      if (!authenticatedDevice?.id) return json({ error: 'A signed in device is required to record meeting attendance.' }, 401);
+      const requestedRole = body.role === 'umukomite' ? 'umukomite' : 'umufamiliye';
+      let displayName = cleanString(body.displayName, 80);
+      if (requestedRole === 'umukomite') {
+        const managerSession = await manager(request, { sessionToken: body.sessionToken });
+        if (!managerSession) return json({ error: 'A valid Umukomite sign-in is required to record manager attendance.' }, 401);
+        displayName = cleanString(managerSession.name, 80) || displayName;
+      }
+      if (!displayName) return json({ error: 'A participant name is required to record meeting attendance.' }, 400);
+      const joined = await db(cfg, 'rpc/meeting_attendance_join', '', {
+        method: 'POST',
+        body: JSON.stringify({ p_device_id: authenticatedDevice.id, p_display_name: displayName, p_role: requestedRole })
+      });
+      const attendance = Array.isArray(joined) ? joined[0] : joined;
+      if (!attendance?.session_id || !attendance?.attendance_id) return json({ error: 'Meeting attendance could not be recorded.' }, 503);
+      await logSiteActivity(cfg, { deviceId: authenticatedDevice.id, actorName: displayName, actionType: 'Meeting Joined', targetDetail: `${requestedRole} · ${attendance.session_id}`, pagePath: '/meeting.html' });
+      return json({ ok: true, sessionId: attendance.session_id, attendanceId: attendance.attendance_id, joinedAt: attendance.joined_at });
+    }
+    if (action === 'meeting-attendance-current') {
+      const session = (await db(cfg, 'meeting_sessions', 'select=id,started_at&status=eq.active&limit=1'))?.[0] || null;
+      if (!session) return json({ sessionId: null, attendance: [] });
+      const attendance = await db(cfg, 'meeting_attendance', `select=display_name,role,joined_at&session_id=eq.${session.id}&left_at=is.null&order=joined_at.asc`);
+      return json({
+        sessionId: session.id,
+        attendance: (Array.isArray(attendance) ? attendance : []).map(row => ({
+          display_name: String(row.display_name || 'Meeting participant').slice(0, 80),
+          role: row.role === 'umukomite' ? 'umukomite' : 'umufamiliye',
+          joined_at: row.joined_at
+        }))
+      });
+    }
+    if (action === 'meeting-attendance-leave') {
+      if (!authenticatedDevice?.id) return json({ error: 'A signed in device is required to record meeting attendance.' }, 401);
+      const sessionId = cleanString(body.sessionId, 36);
+      if (!/^[0-9a-f-]{36}$/i.test(sessionId)) return json({ error: 'A valid meeting session is required.' }, 400);
+      const left = await db(cfg, 'rpc/meeting_attendance_leave', '', {
+        method: 'POST',
+        body: JSON.stringify({ p_session_id: sessionId, p_device_id: authenticatedDevice.id })
+      });
+      const attendance = Array.isArray(left) ? left[0] : left;
+      await logSiteActivity(cfg, { deviceId: authenticatedDevice.id, actorName: cleanString(body.displayName, 80) || authenticatedDevice.record?.name || 'Meeting participant', actionType: 'Meeting Left', targetDetail: sessionId, pagePath: '/meeting.html' });
+      return json({ ok: true, sessionEnded: attendance?.session_ended === true });
+    }
+    if (action === 'end_meeting') {
+      const serverUrl = process.env.LIVEKIT_URL?.trim();
+      const apiKey = process.env.LIVEKIT_API_KEY?.trim();
+      const apiSecret = process.env.LIVEKIT_API_SECRET?.trim();
+      const roomName = process.env.LIVEKIT_ROOM_NAME?.trim() || 'drama-team-family';
+      if (!serverUrl || !apiKey || !apiSecret) return json({ error: 'Live meeting controls are not configured.' }, 503);
+      const livekit = new RoomServiceClient(serverUrl, apiKey, apiSecret);
+      const rooms = await livekit.listRooms([roomName]);
+      if (rooms.length) await livekit.deleteRoom(roomName);
+      const endedSession = await db(cfg, 'rpc/complete_active_meeting_session', '', { method: 'POST', body: '{}' });
+      return json({ ok: true, ended: rooms.length > 0, sessionId: endedSession || null });
     }
     if (action === 'developer-mass-delete-alert') {
       const row = (await db(cfg, 'site_settings', 'select=value&key=eq.mass_delete_alert&limit=1'))?.[0];
@@ -238,6 +351,45 @@ async function handleSiteAdminRequest(request) {
         headers: { Prefer: 'return=minimal' }
       });
       return json({ ok: true });
+    }
+    if (action === 'developer-meeting-archive') {
+      const sessions = await db(cfg, 'meeting_sessions', 'select=id,started_at,ended_at,status&status=eq.archived&order=started_at.desc&limit=100');
+      if (!sessions?.length) return json({ sessions: [], attendance: [] });
+      const sessionIds = sessions.map(session => session.id).filter(id => /^[0-9a-f-]{36}$/i.test(id));
+      if (!sessionIds.length) return json({ sessions: [], attendance: [] });
+      const attendance = await db(cfg, 'meeting_attendance', `select=session_id,display_name,role,joined_at,left_at&session_id=in.(${sessionIds.join(',')})&order=joined_at.asc`);
+      return json({ sessions, attendance: Array.isArray(attendance) ? attendance : [] });
+    }
+    if (action === 'developer-site-analytics') {
+      const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+      const [sessions, actions, devices] = await Promise.all([
+        db(cfg, 'device_sessions', `select=id,device_id,display_name,page_path,entered_at,last_ping_at,left_at,duration_seconds&entered_at=gte.${encodeURIComponent(cutoff)}&order=entered_at.desc&limit=2000`),
+        db(cfg, 'site_activity_logs', 'select=id,device_id,actor_name,action_type,target_detail,page_path,created_at&order=created_at.desc&limit=1000'),
+        db(cfg, 'device_registry', 'select=device_id,name,is_blocked,is_banned_from_meet&order=last_seen.desc&limit=2000')
+      ]);
+      return json({
+        sessions: Array.isArray(sessions) ? sessions : [],
+        actions: Array.isArray(actions) ? actions : [],
+        devices: Array.isArray(devices) ? devices : [],
+        generatedAt: new Date().toISOString()
+      });
+    }
+    if (action === 'developer-clear-meeting-archive-session') {
+      const sessionId = cleanString(body.sessionId, 36);
+      if (!/^[0-9a-f-]{36}$/i.test(sessionId)) return json({ error: 'Choose a valid archived meeting.' }, 400);
+      const removed = await db(cfg, 'meeting_sessions', `id=eq.${sessionId}&status=eq.archived&select=id`, {
+        method: 'DELETE',
+        headers: { Prefer: 'return=representation' }
+      });
+      if (!removed?.length) return json({ error: 'Archived meeting was not found.' }, 404);
+      return json({ ok: true });
+    }
+    if (action === 'developer-clear-meeting-archive') {
+      const removed = await db(cfg, 'meeting_sessions', 'status=eq.archived&select=id', {
+        method: 'DELETE',
+        headers: { Prefer: 'return=representation' }
+      });
+      return json({ ok: true, clearedCount: Array.isArray(removed) ? removed.length : 0 });
     }
     if (action === 'developer-ledger') {
       const [events,payments,requests] = await Promise.all([
@@ -380,7 +532,8 @@ async function handleSiteAdminRequest(request) {
     return json({ error: 'Unknown site action.' }, 400);
   } catch (error) {
     console.error('Site administration request failed:', error.message);
-    return json({ error: 'The site action could not be completed.' }, 503);
+    const message = typeof error?.message === 'string' ? error.message.trim().slice(0, 220) : '';
+    return json({ error: isLocalDevRuntime() ? (message || 'Local server or database configuration error.') : 'The site action could not be completed.' }, 503);
   }
 }
 

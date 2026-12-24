@@ -302,6 +302,8 @@
       border-radius: inherit
     }
 
+    .participant video[hidden] { display: none !important }
+
     .participant audio {
       display: none
     }
@@ -605,6 +607,51 @@
       white-space: nowrap
     }
 
+    .floating-chat-message {
+      position: absolute;
+      top: var(--chat-lane);
+      left: 0;
+      display: grid;
+      gap: 4px;
+      width: min(360px, 72vw);
+      max-height: 100px;
+      overflow: hidden;
+      padding: 10px 13px;
+      border: 1px solid #ffffff42;
+      border-radius: 14px;
+      background: #071016e8;
+      color: #fff;
+      box-shadow: 0 6px 22px #0008;
+      animation: floating-chat-pass 5.2s cubic-bezier(.2,.65,.35,1) both;
+      will-change: transform, opacity
+    }
+
+    .floating-chat-sender {
+      overflow: hidden;
+      color: #86efac;
+      font-size: .77rem;
+      font-weight: 800;
+      text-overflow: ellipsis;
+      white-space: nowrap
+    }
+
+    .floating-chat-text {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 3;
+      overflow-wrap: anywhere;
+      font-size: .9rem;
+      line-height: 1.35
+    }
+
+    @keyframes floating-chat-pass {
+      0% { opacity: 0; transform: translate3d(-110%, 8px, 0) scale(.96) }
+      10% { opacity: 1; transform: translate3d(-82%, 3px, 0) scale(1) }
+      88% { opacity: 1; transform: translate3d(calc(100vw - 30px), -3px, 0) scale(1) }
+      100% { opacity: 0; transform: translate3d(calc(100vw + 40px), -8px, 0) scale(.98) }
+    }
+
     @keyframes floating-reaction-rise {
       0% {
         opacity: 0;
@@ -630,7 +677,8 @@
     @media(prefers-reduced-motion:reduce) {
 
       .meeting-toast,
-      .floating-reaction {
+      .floating-reaction,
+      .floating-chat-message {
         animation-duration: .01ms
       }
 
@@ -877,6 +925,502 @@
       .participant.is-speaking { outline:1px solid #4ade80; outline-offset:-1px }
       .reaction-picker { box-shadow:none; -webkit-backdrop-filter:none; backdrop-filter:none }
     }
+
+    /* Live stage: a large featured feed with a separate participant rail and glass HUD. */
+    .room.is-live {
+      height: min(820px, calc(100svh - 132px));
+      min-height: 600px;
+      border: 0;
+      border-radius: 16px;
+      background: #080b0e;
+      box-shadow: 0 18px 44px #0005;
+      overflow: hidden;
+      isolation: isolate;
+    }
+
+    .panel:has(> .room.is-live) > #meetingLeaders,
+    .panel:has(> .room.is-live) > #status,
+    .panel:has(> .room.is-live) > #upcomingMeetingNotice { display: none }
+
+    .live-stage-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 248px;
+      height: 100%;
+      min-height: 0;
+    }
+
+    .featured-video-stage {
+      position: relative;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+      background: radial-gradient(ellipse at 50% 38%, #1d3028, #10161b 55%, #070a0e 100%);
+      color: #f8fafc;
+    }
+
+    .featured-participant-host {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #080b0e;
+    }
+
+    .featured-stage-placeholder {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      align-content: center;
+      justify-items: center;
+      gap: 9px;
+      padding: 26px;
+      color: #f8fafc;
+      text-align: center;
+      background: radial-gradient(ellipse at 50% 38%, #243a30, #10161b 57%, #070a0e 100%);
+    }
+
+    .featured-stage-placeholder strong { font-size: clamp(1.2rem, 3vw, 1.8rem) }
+    .featured-stage-placeholder > span:last-child { color: #d1d5db }
+    .stage-placeholder-icon { color: #4ade80; font-size: 2.5rem; line-height: 1 }
+
+    .featured-participant-host > .participant {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      border-radius: 0;
+      background: #080b0e;
+      cursor: default;
+    }
+
+    .featured-participant-host > .participant video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center;
+      border-radius: 0;
+    }
+
+    .featured-participant-host > .participant .participant-name {
+      z-index: 2;
+      left: 16px;
+      bottom: auto;
+      top: 14px;
+      max-width: min(45%, 320px);
+      padding: 7px 11px;
+      border: 1px solid #ffffff36;
+      border-radius: 999px;
+      background: #07110dcc;
+      color: #fff;
+      font-size: .85rem;
+      text-shadow: 0 1px 4px #000;
+    }
+
+    .featured-participant-host > .participant .participant-spotlight { pointer-events: none }
+
+    .participant-drawer {
+      display: flex;
+      min-width: 0;
+      min-height: 0;
+      flex-direction: column;
+      border-left: 1px solid #ffffff18;
+      background: #0d1318;
+    }
+
+    .participant-drawer-heading {
+      display: flex;
+      flex: 0 0 auto;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      min-height: 52px;
+      padding: 0 13px;
+      border-bottom: 1px solid #ffffff16;
+      color: #f8fafc;
+    }
+
+    .participant-drawer-heading > div { display: flex; align-items: center; gap: 8px }
+    .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 4px #22c55e22 }
+    .participant-count { min-width: 25px; padding: 3px 8px; border-radius: 999px; background: #1b2c22; color: #86efac; text-align: center; font-size: .78rem; font-weight: 800 }
+
+    .room.is-live #participants {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      grid-auto-rows: minmax(128px, 1fr);
+      align-content: start;
+      gap: 8px;
+      max-height: none;
+      min-height: 0;
+      overflow: auto;
+      overscroll-behavior: contain;
+      padding: 9px;
+      scrollbar-color: #415147 #0d1318;
+      scroll-behavior: smooth;
+    }
+
+    .room.is-live #participants > .participant {
+      width: 100%;
+      min-height: 128px;
+      aspect-ratio: 16 / 10;
+      border-color: #34423b;
+      border-radius: 10px;
+      background: #17211c;
+      transition: transform .2s ease, border-color .2s ease;
+    }
+
+    .room.is-live #participants > .empty {
+      display: grid;
+      min-height: 120px;
+      align-content: center;
+      padding: 18px 10px;
+      color: #cbd5d1;
+      font-size: .88rem;
+    }
+
+    .stage-hud {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 5;
+      display: grid;
+      grid-template-rows: auto auto minmax(0, 1fr) auto;
+      gap: 9px;
+      height: 50%;
+      min-height: 305px;
+      max-height: 58%;
+      padding: 13px clamp(12px, 2vw, 24px) 12px;
+      border-top: 1px solid #ffffff30;
+      background: rgba(10, 15, 13, 0.42);
+      background-image: linear-gradient(0deg, rgba(10, 15, 13, .9), rgba(10, 15, 13, .58) 68%, rgba(10, 15, 13, .34));
+      color: #f8fafc;
+      -webkit-backdrop-filter: blur(16px) saturate(1.2);
+      backdrop-filter: blur(16px) saturate(1.2);
+      text-shadow: 0 1px 3px #000a;
+    }
+
+    .stage-hud-nav,
+    .stage-hud-tabs { display: flex; align-items: center; gap: 7px; min-width: 0 }
+    .stage-hud-nav { justify-content: space-between }
+    .stage-hud-tabs { overflow-x: auto; scrollbar-width: none }
+    .stage-hud-tabs::-webkit-scrollbar { display: none }
+
+    .stage-hud-tab,
+    .stage-see-more {
+      flex: 0 0 auto;
+      min-height: 34px;
+      padding: 6px 11px;
+      border: 1px solid #ffffff45;
+      border-radius: 999px;
+      background: #07110db3;
+      color: #f8fafc;
+      font-size: .77rem;
+      font-weight: 750;
+      text-shadow: 0 1px 3px #000;
+    }
+
+    .stage-hud-tab.is-active {
+      border-color: #4ade80;
+      background: #14532dcc;
+      color: #dcfce7;
+    }
+
+    .stage-hud-tab:focus-visible,
+    .stage-see-more:focus-visible,
+    .quick-reaction:focus-visible {
+      outline: 2px solid #86efac;
+      outline-offset: 2px;
+    }
+
+    .stage-see-more { border-color: #4ade80aa; color: #dcfce7 }
+
+    .live-mic-status {
+      display: flex;
+      align-items: center;
+      min-height: 30px;
+      padding: 5px 10px;
+      border: 1px solid #ffffff36;
+      border-radius: 9px;
+      background: #07110db8;
+      color: #f0fdf4;
+      font-size: .82rem;
+      font-weight: 650;
+      line-height: 1.25;
+      overflow-wrap: anywhere;
+    }
+
+    .stage-hud-panels,
+    .hud-panel { min-height: 0 }
+    .hud-panel { display: flex; flex-direction: column; overflow: hidden }
+    .hud-panel[hidden] { display: none !important }
+    .hud-empty-state { margin: auto; color: #e5e7eb; text-align: center; font-size: .86rem }
+    .hud-section-title { margin: 8px 0 11px; color: #f8fafc; font-size: .9rem; font-weight: 750 }
+    .hud-hint { margin: 10px 0 0; color: #e5e7eb; font-size: .78rem }
+
+    .room.is-live .meeting-chat-card {
+      flex: 1;
+      min-height: 0;
+      gap: 6px;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    .room.is-live .meeting-chat-heading { display: none }
+    .room.is-live #meetingChatStatus { min-height: 0; color: #e5e7eb }
+
+    .room.is-live .chat-messages {
+      flex: 1;
+      min-height: 0;
+      max-height: none;
+      gap: 5px;
+      padding: 2px 5px 3px 1px;
+      scrollbar-color: #63756b #111914;
+    }
+
+    .room.is-live .chat-message {
+      width: fit-content;
+      max-width: min(780px, 95%);
+      padding: 6px 9px;
+      border-color: #ffffff2e;
+      background: #07110db8;
+      color: #fff;
+      box-shadow: none;
+    }
+
+    .room.is-live .chat-message-meta,
+    .room.is-live .chat-sender,
+    .room.is-live .chat-message-text { color: #f8fafc }
+    .room.is-live .chat-message-meta { color: #d1d5db; margin-bottom: 2px }
+    .room.is-live .chat-compose { gap: 7px }
+    .room.is-live .chat-compose input { min-height: 40px; border-color: #ffffff61; background: #07110de8; color: #fff }
+    .room.is-live .chat-compose input::placeholder { color: #cbd5e1 }
+    .room.is-live .chat-compose button { min-height: 40px; border-color: #22c55e; background: #15803d; color: #fff }
+
+    .quick-reaction-bar { display: flex; flex-wrap: wrap; gap: 7px; align-content: flex-start; overflow: auto; padding: 2px 2px 5px }
+    .quick-reaction {
+      min-width: 43px;
+      min-height: 40px;
+      padding: 5px 10px;
+      border: 1px solid #4ade807a;
+      border-radius: 999px;
+      background: #14532dcc;
+      color: #fff;
+      font-size: 1.1rem;
+      line-height: 1.2;
+      box-shadow: none;
+    }
+
+    .room.is-live .meeting-toasts { margin: 0; gap: 4px; max-height: 68px; overflow: auto }
+    .room.is-live .meeting-toast { padding: 5px 8px; border-color: #4ade807a; background: #10251bd9; color: #f0fdf4; box-shadow: none }
+    .room.is-live .meeting-messages { display: grid; flex: 1; min-height: 0; align-content: start; gap: 5px; margin: 0; overflow: auto; padding: 2px 5px 4px 1px; scrollbar-color: #63756b #111914 }
+    .room.is-live .meeting-message { margin: 0; padding: 6px 9px; border-color: #ffffff2e; background: #07110db8; color: #f8fafc; text-shadow: 0 1px 2px #000 }
+
+    .stage-controls {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 7px;
+      align-items: stretch;
+      margin: 0;
+      padding-top: 8px;
+      border-top: 1px solid #ffffff28;
+    }
+
+    .stage-controls > button {
+      min-width: 0;
+      min-height: 42px;
+      padding: 6px 9px;
+      border: 1px solid #ffffff54;
+      border-radius: 9px;
+      background: #07110dd9;
+      color: #fff;
+      font-size: .78rem;
+      line-height: 1.2;
+      font-weight: 750;
+      text-shadow: 0 1px 3px #000;
+      box-shadow: none;
+    }
+
+    .stage-controls > button[data-enabled="true"],
+    .stage-controls > #handButton[aria-pressed="true"] { border-color: #4ade80; background: #14532de8; color: #f0fdf4 }
+    .stage-controls > #leaveButton { border-color: #fca5a5; background: #7f1d1dcc }
+    .stage-controls > button:focus-visible { outline: 2px solid #86efac; outline-offset: 2px }
+
+    .room.is-live.participants-expanded { height: auto; min-height: 0; overflow: visible }
+    .room.is-live.participants-expanded .live-stage-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: min(76vh, 760px) auto; height: auto }
+    .room.is-live.participants-expanded .featured-video-stage { min-height: 500px }
+    .room.is-live.participants-expanded .participant-drawer { min-height: 230px; border-top: 1px solid #ffffff22; border-left: 0 }
+    .room.is-live.participants-expanded #participants { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); grid-auto-rows: auto; overflow: visible }
+    .room.is-live.participants-expanded #participants > .participant { min-height: 100px; aspect-ratio: 16 / 10 }
+
+    @media(max-width:900px) {
+      .room.is-live { height: min(760px, calc(100svh - 116px)); min-height: 570px }
+      .live-stage-layout { grid-template-columns: minmax(0, 1fr) 190px }
+      .room.is-live #participants { grid-auto-rows: minmax(105px, 1fr) }
+      .room.is-live #participants > .participant { min-height: 105px }
+    }
+
+    @media(max-width:768px) {
+      .shell:has(.room.is-live) { width: 100%; padding: 0 }
+      .shell:has(.room.is-live) > .panel > #meetingLeaders,
+      .shell:has(.room.is-live) > .panel > #status,
+      .shell:has(.room.is-live) > .panel > #upcomingMeetingNotice { display: none }
+      .shell:has(.room.is-live) > header { position: absolute; top: 0; right: 0; left: 0; z-index: 8; min-height: 48px; padding: 6px 12px; background: linear-gradient(#050908d9, #05090800); text-shadow: 0 1px 3px #000 }
+      .shell:has(.room.is-live) > header strong { color: #f0fdf4; font-size: .75rem }
+      .shell:has(.room.is-live) > header a { padding: 7px 9px; border: 1px solid #ffffff45; border-radius: 999px; background: #07110db3; color: #fff; font-size: .78rem }
+      .shell:has(.room.is-live) > .panel { min-height: 100svh; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none }
+      .room.is-live { height: 100svh; min-height: 600px; margin-top: 0; border: 0; border-radius: 0 }
+      .live-stage-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 118px }
+      .featured-video-stage { aspect-ratio: 9 / 16; min-height: 0 }
+      .featured-participant-host > .participant video { object-fit: cover }
+      .featured-participant-host > .participant .participant-name { top: 53px; left: 12px; max-width: 46%; font-size: .76rem }
+      .participant-drawer { min-height: 0; border-top: 1px solid #ffffff22; border-left: 0; background: #0b1115 }
+      .participant-drawer-heading { min-height: 31px; padding: 0 10px; font-size: .78rem }
+      .room.is-live #participants { display: flex; flex-direction: row; gap: 7px; overflow-x: auto; overflow-y: hidden; padding: 6px 9px 8px; scroll-snap-type: x proximity }
+      .room.is-live #participants > .participant { flex: 0 0 142px; min-height: 68px; height: 68px; aspect-ratio: auto; scroll-snap-align: start; border-radius: 7px }
+      .room.is-live #participants > .empty { flex: 0 0 100%; min-height: 50px; padding: 6px; font-size: .78rem }
+      .stage-hud { height: 51%; min-height: 300px; max-height: 57%; gap: 7px; padding: 9px 10px max(10px, env(safe-area-inset-bottom)); }
+      .stage-hud-tab, .stage-see-more { min-height: 31px; padding: 5px 9px; font-size: .7rem }
+      .stage-hud-tabs { gap: 5px }
+      .stage-see-more { padding-right: 8px; padding-left: 8px }
+      .live-mic-status { min-height: 28px; font-size: .76rem }
+      .stage-controls { gap: 6px; padding-top: 6px }
+      .stage-controls > button { min-height: 39px; padding: 5px 6px; font-size: .69rem }
+      .room.is-live .chat-messages { gap: 4px }
+      .room.is-live .chat-message { max-width: 100%; padding: 5px 7px }
+      .room.is-live .chat-message-text { font-size: .82rem; line-height: 1.28 }
+      .room.is-live .chat-compose input, .room.is-live .chat-compose button { min-height: 36px }
+      .room.is-live.participants-expanded { height: auto; min-height: 100svh }
+      .room.is-live.participants-expanded .live-stage-layout { grid-template-rows: min(72svh, 700px) auto; height: auto }
+      .room.is-live.participants-expanded .featured-video-stage { min-height: 460px }
+      .room.is-live.participants-expanded #participants { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); grid-auto-rows: auto; overflow: visible }
+      .room.is-live.participants-expanded #participants > .participant { flex: initial; min-height: 86px; height: auto; aspect-ratio: 16 / 10 }
+    }
+
+    @media(prefers-reduced-motion:reduce) {
+      .stage-hud, .stage-hud-tab, .quick-reaction { scroll-behavior: auto; transition: none }
+    }
+
+    html[data-dtf-theme="light"] .room.is-live .stage-hud,
+    html[data-dtf-theme="light"] .room.is-live .stage-hud :is(p, strong, span, div, label, h2) {
+      color: #f8fafc !important;
+      text-shadow: 0 1px 3px #000b !important;
+    }
+
+    html[data-dtf-theme="light"] .room.is-live .stage-hud {
+      background-color: rgba(10, 15, 13, 0.55) !important;
+      background-image: linear-gradient(0deg, rgba(10, 15, 13, .92), rgba(10, 15, 13, .64) 68%, rgba(10, 15, 13, .4)) !important;
+    }
+
+    html[data-dtf-theme="light"] .room.is-live .hud-panel {
+      background: transparent !important;
+    }
+
+    html[data-dtf-theme="light"] .room:not(.is-live) {
+      border-color: #d6e0da !important;
+      background: #f9fbfa !important;
+    }
+
+    html[data-dtf-theme="light"] .room:not(.is-live) .empty {
+      color: #334155 !important;
+    }
+
+    html[data-dtf-theme="light"] .room.is-live .participant-drawer,
+    html[data-dtf-theme="light"] .room.is-live .participant-drawer-heading,
+    html[data-dtf-theme="light"] .room.is-live #participants > .empty,
+    html[data-dtf-theme="light"] .room.is-live .meeting-pause-overlay {
+      border-color: #ffffff22 !important;
+      background-color: #0d1318 !important;
+      color: #f8fafc !important;
+      box-shadow: none !important;
+    }
+
+    html[data-dtf-theme="light"] .room.is-live .participant-drawer-heading :is(strong, span),
+    html[data-dtf-theme="light"] .room.is-live .participant-count,
+    html[data-dtf-theme="light"] .room.is-live .participant-name,
+    html[data-dtf-theme="light"] .room.is-live .raised-hand-badge,
+    html[data-dtf-theme="light"] .room.is-live .meeting-pause-overlay :is(strong, span) {
+      color: #f8fafc !important;
+      text-shadow: 0 1px 3px #000b !important;
+    }
+
+    html[data-dtf-theme="light"] .room.is-live .participant-count,
+    html[data-dtf-theme="light"] .room.is-live .raised-hand-badge {
+      border-color: #4ade807a !important;
+      background-color: #14532de8 !important;
+    }
+
+    html[data-dtf-theme="light"] .room.is-live .participant-spotlight {
+      border: 0 !important;
+      background: transparent !important;
+      color: transparent !important;
+      box-shadow: none !important;
+    }
+
+    html[data-dtf-theme="light"] .room.is-live .stage-hud-tab,
+    html[data-dtf-theme="light"] .room.is-live .stage-see-more,
+    html[data-dtf-theme="light"] .room.is-live .quick-reaction,
+    html[data-dtf-theme="light"] .room.is-live .stage-controls > button {
+      border-color: #ffffff61 !important;
+      background-color: #07110de8 !important;
+      color: #f8fafc !important;
+      box-shadow: none !important;
+    }
+
+    html[data-dtf-theme="light"] .room.is-live .stage-hud-tab[aria-selected="true"],
+    html[data-dtf-theme="light"] .room.is-live .stage-controls > button[data-enabled="true"],
+    html[data-dtf-theme="light"] .room.is-live .stage-controls > #handButton[aria-pressed="true"] {
+      border-color: #4ade80 !important;
+      background-color: #14532de8 !important;
+      color: #f0fdf4 !important;
+    }
+
+    html[data-dtf-theme="light"] .room.is-live .stage-controls > #leaveButton {
+      border-color: #fca5a5 !important;
+      background-color: #7f1d1dcc !important;
+      color: #fff !important;
+    }
+
+    html[data-dtf-theme="light"] .room.is-live #meetingChatPanel,
+    html[data-dtf-theme="light"] .room.is-live .chat-message,
+    html[data-dtf-theme="light"] .room.is-live .meeting-message {
+      border-color: #ffffff36 !important;
+      background-color: #07110de8 !important;
+      color: #f8fafc !important;
+      box-shadow: none !important;
+    }
+
+    html[data-dtf-theme="light"] .room.is-live .chat-message-meta,
+    html[data-dtf-theme="light"] .room.is-live .chat-sender,
+    html[data-dtf-theme="light"] .room.is-live .chat-message-text,
+    html[data-dtf-theme="light"] .room.is-live #meetingChatStatus {
+      color: #f8fafc !important;
+    }
+
+    html[data-dtf-theme="light"] .room.is-live .chat-compose input {
+      border-color: #ffffff61 !important;
+      background: #07110de8 !important;
+      color: #fff !important;
+      color-scheme: dark;
+    }
+
+    html[data-dtf-theme="light"] .room.is-live .chat-compose input::placeholder { color: #cbd5e1 !important }
+    html[data-dtf-theme="light"] .room.is-live .chat-compose button { border-color: #22c55e !important; background: #15803d !important; color: #fff !important }
+    html[data-dtf-theme="light"] .room.is-live .meeting-toast { border-color: #4ade807a !important; background: #10251bd9 !important; color: #f0fdf4 !important }
+    html[data-dtf-theme="light"] .room.is-live .featured-stage-placeholder :is(strong, span) { color: #f8fafc !important; text-shadow: 0 1px 3px #000b !important }
+    html[data-dtf-theme="light"] .room.is-live .featured-participant-host > .participant .participant-name { border-color: #ffffff36 !important; background: #07110dcc !important; color: #fff !important }
+    html[data-dtf-theme="light"] .room.is-live .spotlight-moderation button { border-color: #76818c !important; background: #10161def !important; color: #fff !important }
+    html[data-dtf-theme="light"] .room.is-live .lower-raised-hand { border-color: #22c55e !important; background: #18251c !important; color: #bbf7d0 !important }
+    html[data-dtf-theme="light"] .room.is-live .reaction-picker { border-color: #46515d !important; background: #111820 !important; box-shadow: 0 1px 3px #0006 !important }
+    html[data-dtf-theme="light"] .room.is-live .reaction-picker button { border-color: #46515d !important; background: #202a33 !important; color: #f8fafc !important; box-shadow: none !important }
+
+    @media(max-width:768px) {
+      html[data-dtf-theme="light"] .shell:has(.room.is-live) > header { background: linear-gradient(#050908d9, #05090800) !important }
+      html[data-dtf-theme="light"] .shell:has(.room.is-live) > header :is(strong, a) { color: #fff !important }
+    }
   </style>
 </head>
 
@@ -895,42 +1439,79 @@
           <button id="joinButton" type="submit">Join room</button>
         </form>
       </div>
-      <section id="meetingChatPanel" class="meeting-chat-card" aria-labelledby="meetingChatTitle" hidden>
-        <div class="meeting-chat-heading">
-          <div>
-            <p>Connected to the live room</p>
-            <h2 id="meetingChatTitle">Live Meeting Chat</h2>
-          </div>
-        </div>
-        <p id="meetingChatStatus" role="status" aria-live="polite">Loading room messages…</p>
-        <div id="chatMessages" class="chat-messages" role="log" aria-live="polite" aria-relevant="additions text"></div>
-        <form id="chatForm" class="chat-compose">
-          <label class="sr-only" for="chatInput">Message</label>
-          <input id="chatInput" name="message" maxlength="500" autocomplete="off" placeholder="Write a message…"
-            required>
-          <button id="chatSendButton" type="submit">Send</button>
-        </form>
-      </section>
       <p id="upcomingMeetingNotice" class="scheduled-meeting-notice" role="status" aria-live="polite" hidden></p>
       <aside id="meetingLeaders" class="meeting-leaders" data-empty="true" role="status" aria-live="polite">
         <strong class="meeting-leaders-title">Meeting Leaders</strong>
         <span id="meetingLeaderNames" class="meeting-leaders-names">No leaders assigned yet</span>
       </aside>
       <p id="status" role="status" aria-live="polite">Checking LiveKit settings</p>
-      <div id="roomControls" class="controls" hidden>
-        <button id="micButton" type="button" class="secondary" data-enabled="false" aria-pressed="false">🔇 Microphone
-          off · turn on</button>
-        <button id="cameraButton" type="button" class="secondary" data-enabled="false" aria-pressed="false">📷 Camera
-          off · turn on</button>
-        <button id="handButton" type="button" class="secondary" aria-pressed="false">✋ Raise Hand</button>
-        <button id="screenButton" type="button" class="secondary">Share screen</button>
-        <button id="leaveButton" type="button">Leave room</button>
-      </div>
-      <div id="meetingToasts" class="meeting-toasts" aria-live="polite" aria-relevant="additions"></div>
-      <div id="meetingMessages" class="meeting-messages" role="log" aria-live="polite" aria-relevant="additions"></div>
       <div class="room">
-        <div id="participants" class="participants">
-          <div class="empty">No one is live. Join to start.</div>
+        <div class="live-stage-layout">
+          <section id="featuredVideoStage" class="featured-video-stage" aria-label="Featured live video">
+            <div id="featuredParticipantHost" class="featured-participant-host">
+              <div id="featuredStagePlaceholder" class="featured-stage-placeholder">
+                <span class="stage-placeholder-icon" aria-hidden="true">◉</span>
+                <strong>Live meeting stage</strong>
+                <span>Join the room to see the featured video.</span>
+              </div>
+            </div>
+            <section class="stage-hud" aria-label="Live meeting controls and activity">
+              <nav class="stage-hud-nav" aria-label="Meeting panels">
+                <div class="stage-hud-tabs" role="tablist" aria-label="Meeting panels">
+                  <button type="button" class="stage-hud-tab is-active" role="tab" aria-selected="true" aria-controls="hudChatPanel" data-hud-tab="chat">Chat</button>
+                  <button type="button" class="stage-hud-tab" role="tab" aria-selected="false" aria-controls="hudReactionsPanel" data-hud-tab="reactions">Reactions</button>
+                  <button type="button" class="stage-hud-tab" role="tab" aria-selected="false" aria-controls="hudActivityPanel" data-hud-tab="activity">Activity Console</button>
+                </div>
+                <button id="seeMoreParticipants" class="stage-see-more" type="button" aria-expanded="false" aria-controls="participantDrawer">See more ↓</button>
+              </nav>
+              <div id="liveMicStatus" class="live-mic-status" role="status" aria-live="polite">🎙️ Waiting for microphone status…</div>
+              <div class="stage-hud-panels">
+                <section id="hudChatPanel" class="hud-panel" role="tabpanel" aria-label="Live chat">
+                  <section id="meetingChatPanel" class="meeting-chat-card" aria-labelledby="meetingChatTitle" hidden>
+                    <div class="meeting-chat-heading">
+                      <div>
+                        <p>Connected to the live room</p>
+                        <h2 id="meetingChatTitle">Live Meeting Chat</h2>
+                      </div>
+                    </div>
+                    <p id="meetingChatStatus" role="status" aria-live="polite">Loading room messages…</p>
+                    <div id="chatMessages" class="chat-messages" role="log" aria-live="polite" aria-relevant="additions text"></div>
+                    <form id="chatForm" class="chat-compose">
+                      <label class="sr-only" for="chatInput">Message</label>
+                      <input id="chatInput" name="message" maxlength="500" autocomplete="off" placeholder="Write a message…" required>
+                      <button id="chatSendButton" type="submit">Send</button>
+                    </form>
+                  </section>
+                  <p class="hud-empty-state chat-hud-empty">Chat appears here after you join the room.</p>
+                </section>
+                <section id="hudReactionsPanel" class="hud-panel" role="tabpanel" aria-label="Quick reactions" hidden>
+                  <p class="hud-section-title">Send a quick reaction</p>
+                  <div id="quickReactionBar" class="quick-reaction-bar" role="group" aria-label="Quick meeting reactions"></div>
+                  <p class="hud-hint">Your reaction floats across everyone’s screen.</p>
+                </section>
+                <section id="hudActivityPanel" class="hud-panel" role="tabpanel" aria-label="Meeting activity" hidden>
+                  <div id="meetingToasts" class="meeting-toasts" aria-live="polite" aria-relevant="additions"></div>
+                  <div id="meetingMessages" class="meeting-messages" role="log" aria-live="polite" aria-relevant="additions"></div>
+                </section>
+              </div>
+              <div id="roomControls" class="controls stage-controls" hidden>
+                <button id="micButton" type="button" class="secondary" data-enabled="false" aria-pressed="false">🔇 Microphone off · turn on</button>
+                <button id="cameraButton" type="button" class="secondary" data-enabled="false" aria-pressed="false">📷 Camera off · turn on</button>
+                <button id="handButton" type="button" class="secondary" aria-pressed="false">✋ Raise Hand</button>
+                <button id="screenButton" type="button" class="secondary">Share screen</button>
+                <button id="leaveButton" type="button">Leave room</button>
+              </div>
+            </section>
+          </section>
+          <aside id="participantDrawer" class="participant-drawer" aria-label="Other meeting participants">
+            <div class="participant-drawer-heading">
+              <div><span class="live-dot" aria-hidden="true"></span><strong>People here</strong></div>
+              <span id="participantCount" class="participant-count">0</span>
+            </div>
+            <div id="participants" class="participants">
+              <div class="empty">No one is live. Join to start.</div>
+            </div>
+          </aside>
         </div>
         <div id="reactionPickerWrap" class="reaction-picker-wrap" hidden>
           <button id="reactionPickerButton" type="button" class="secondary" aria-expanded="false"
@@ -946,7 +1527,7 @@
     </section>
   </main>
   <script type="module">
-    import { DisconnectReason, Room, RoomEvent, Track, VideoPresets } from 'https://esm.sh/livekit-client@2.23.0';
+    import { ConnectionQuality, DisconnectReason, Room, RoomEvent, Track, VideoPresets } from 'https://esm.sh/livekit-client@2.23.0';
     import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
     const form = document.getElementById('joinForm');
@@ -964,6 +1545,14 @@
     const meetingLeadersEl = document.getElementById('meetingLeaders');
     const meetingLeaderNamesEl = document.getElementById('meetingLeaderNames');
     const participantsEl = document.getElementById('participants');
+    const participantDrawer = document.getElementById('participantDrawer');
+    const participantCountEl = document.getElementById('participantCount');
+    const featuredParticipantHost = document.getElementById('featuredParticipantHost');
+    const featuredStagePlaceholder = document.getElementById('featuredStagePlaceholder');
+    const seeMoreParticipantsButton = document.getElementById('seeMoreParticipants');
+    const liveMicStatusEl = document.getElementById('liveMicStatus');
+    const quickReactionBar = document.getElementById('quickReactionBar');
+    const hudTabs = [...document.querySelectorAll('[data-hud-tab]')];
     const controls = document.getElementById('roomControls');
     const micButton = document.getElementById('micButton');
     const cameraButton = document.getElementById('cameraButton');
@@ -982,12 +1571,25 @@
       reactionPicker.append(button);
       return button;
     });
+    const quickReactionButtons = ['❤️', '👏', '👍', '😂', '🙌', '🔥', '💚', '🥰'].map(reaction => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'quick-reaction';
+      button.dataset.reaction = reaction;
+      button.setAttribute('aria-label', `Send ${reaction} reaction`);
+      button.textContent = reaction;
+      quickReactionBar.append(button);
+      return button;
+    });
     const meetingToastsEl = document.getElementById('meetingToasts');
     const reactionLayer = document.getElementById('reactionLayer');
     const screenButton = document.getElementById('screenButton');
     const meetingPauseOverlay = document.getElementById('meetingPauseOverlay');
     const messagesEl = document.getElementById('meetingMessages');
     let room;
+    let attendanceSessionId = '';
+    let attendanceRoom = null;
+    let attendanceJoinPromise = null;
     let isInRoom = false;
     let isPageLeaving = false;
     let autoRejoinState = null;
@@ -1000,11 +1602,13 @@
     let pauseTogglePending = false;
     let pauseEventKey = '';
     let featuredIdentity = null;
+    let featuredIdentityPinned = false;
     let activeMeetingLeaders = [];
     const activeSpeakerIdentities = new Set();
     const raisedHandIdentities = new Set();
     const reactionCooldownMs = 900;
     const lastReactionReceivedAt = new Map();
+    const lastWeakConnectionNoticeAt = new Map();
     let reactionCooldownUntil = 0;
     let handChangePending = false;
     let activeSpeakerParticipants = [];
@@ -1180,12 +1784,14 @@
       clearTimeout(chatDeleteRefreshTimer);
       chatPanel.hidden = true;
       joinPanel.hidden = false;
+      document.querySelector('.chat-hud-empty').hidden = false;
     }
 
     function startMeetingChat(roomName) {
       chatRoomName = roomName;
       joinPanel.hidden = true;
       chatPanel.hidden = false;
+      document.querySelector('.chat-hud-empty').hidden = true;
       chatInitialLoadComplete = false;
       chatRealtimeBuffer.clear();
       chatStatusEl.textContent = 'Loading room messages…';
@@ -1230,7 +1836,15 @@
         if (!response.ok) throw window.dtfResponseError(result.error || 'Message could not be sent.', response);
         chatInput.value = '';
         chatStatusEl.textContent = '';
-        if (result.message) renderChatMessage(result.message);
+        if (result.message) {
+          renderChatMessage(result.message);
+          const localParticipant = room?.localParticipant;
+          const text = typeof result.message.message === 'string' ? Array.from(result.message.message).slice(0, 500).join('') : '';
+          if (localParticipant && text) {
+            const sent = await publishMeetingData({ type: 'chat-message', identity: localParticipant.identity, messageId: result.message.id, message: text });
+            if (sent) showFloatingChatMessage(localParticipant, text);
+          }
+        }
       } catch (error) {
         chatStatusEl.textContent = window.formatFriendlyError(error) || 'Message could not be sent.';
       } finally {
@@ -1247,6 +1861,59 @@
     function setStatus(message, kind = '') {
       statusEl.textContent = kind === 'error' && window.formatFriendlyError ? window.formatFriendlyError(message) : message;
       statusEl.dataset.kind = kind;
+    }
+
+    async function sendAttendanceAction(action, details = {}, keepalive = false) {
+      const deviceId = localStorage.getItem('dtf_device_id') || '';
+      const deviceToken = localStorage.getItem('dtf_device_token') || '';
+      const response = await fetch('/.netlify/functions/site-admin', {
+        method: 'POST',
+        keepalive,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-dtf-device-id': deviceId,
+          'x-dtf-device-token': deviceToken
+        },
+        body: JSON.stringify({ action, ...details })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw window.dtfResponseError(result.error || 'Meeting attendance could not be recorded.', response);
+      return result;
+    }
+
+    async function startMeetingAttendance(activeRoom) {
+      if (!activeRoom || room !== activeRoom || !isInRoom) return;
+      const pending = sendAttendanceAction('meeting-attendance-join', {
+        displayName: activeRoom.localParticipant.name || nameInput.value.trim(),
+        role: joinedAsUmukomite ? 'umukomite' : 'umufamiliye',
+        sessionToken: joinedAsUmukomite ? getManagerSessionToken() : ''
+      });
+      attendanceJoinPromise = pending;
+      try {
+        const result = await pending;
+        if (!result.sessionId) throw new Error('Meeting attendance could not be recorded.');
+        attendanceSessionId = result.sessionId;
+        attendanceRoom = activeRoom;
+        if (room !== activeRoom || !isInRoom) await endMeetingAttendance(activeRoom);
+      } catch (error) {
+        console.warn('Could not record meeting attendance:', error);
+      } finally {
+        if (attendanceJoinPromise === pending) attendanceJoinPromise = null;
+      }
+    }
+
+    async function endMeetingAttendance(activeRoom) {
+      if (attendanceJoinPromise) await attendanceJoinPromise.catch(() => {});
+      if (!attendanceSessionId || (attendanceRoom && attendanceRoom !== activeRoom)) return;
+      const sessionId = attendanceSessionId;
+      const displayName = attendanceRoom?.localParticipant?.name || nameInput.value.trim();
+      attendanceSessionId = '';
+      attendanceRoom = null;
+      try {
+        await sendAttendanceAction('meeting-attendance-leave', { sessionId, displayName }, true);
+      } catch (error) {
+        console.warn('Could not record meeting attendance leave:', error);
+      }
     }
 
     function getDeveloperSessionToken() {
@@ -1543,7 +2210,7 @@
     }
 
     function handleMeetingData(data, sender, activeRoom) {
-      if (room !== activeRoom || !sender?.identity || !data || typeof data.byteLength !== 'number' || data.byteLength > 2048) return;
+      if (room !== activeRoom || !sender?.identity || !data || typeof data.byteLength !== 'number' || data.byteLength > 4096) return;
       const senderIsLocal = sender.identity === activeRoom.localParticipant?.identity;
       if (!senderIsLocal && !activeRoom.remoteParticipants.has(sender.identity)) return;
       let payload;
@@ -1569,6 +2236,12 @@
         if (receivedAt - (lastReactionReceivedAt.get(sender.identity) || 0) < reactionCooldownMs) return;
         lastReactionReceivedAt.set(sender.identity, receivedAt);
         if (!senderIsLocal) showFloatingReaction(sender, payload.emoji);
+        return;
+      }
+
+      if (payload.type === 'chat-message' && payload.identity === sender.identity
+        && typeof payload.message === 'string' && payload.message.trim() && Array.from(payload.message).length <= 500) {
+        if (!senderIsLocal) showFloatingChatMessage(sender, payload.message);
       }
     }
 
@@ -1586,6 +2259,21 @@
       bubble.append(emojiLabel, senderName);
       reactionLayer.append(bubble);
       window.setTimeout(() => bubble.remove(), 2600);
+    }
+
+    function showFloatingChatMessage(participant, message) {
+      const bubble = document.createElement('div');
+      bubble.className = 'floating-chat-message';
+      bubble.style.setProperty('--chat-lane', `${15 + Math.random() * 66}%`);
+      const sender = document.createElement('span');
+      sender.className = 'floating-chat-sender';
+      sender.textContent = participant.name || participant.identity || 'Meeting participant';
+      const text = document.createElement('span');
+      text.className = 'floating-chat-text';
+      text.textContent = message;
+      bubble.append(sender, text);
+      reactionLayer.append(bubble);
+      window.setTimeout(() => bubble.remove(), 5300);
     }
 
     async function toggleRaisedHand() {
@@ -1671,11 +2359,87 @@
     function setRoomControlsVisible(isVisible) {
       controls.hidden = !isVisible;
       reactionPickerWrap.hidden = !isVisible;
+      roomStage.classList.toggle('is-live', isVisible);
+      if (!isVisible) {
+        roomStage.classList.remove('participants-expanded');
+        participantDrawer.classList.remove('is-expanded');
+        seeMoreParticipantsButton.setAttribute('aria-expanded', 'false');
+        seeMoreParticipantsButton.textContent = 'See more ↓';
+      }
       if (!isVisible) setReactionPickerOpen(false);
+      updateLiveMicStatus();
     }
 
     window.addEventListener('resize', positionReactionPicker);
     window.addEventListener('scroll', positionReactionPicker, true);
+
+    function participantMicrophoneIsOn(participant) {
+      const microphonePublications = [...(participant?.trackPublications?.values?.() || [])]
+        .filter(publication => publication.source === Track.Source.Microphone);
+      if (participant?.isLocal && participant.isMicrophoneEnabled === true) return microphonePublications.some(publication => publication.isMuted !== true);
+      return microphonePublications.some(publication => publication.isMuted !== true);
+    }
+
+    function updateLiveMicStatus(activeRoom = room) {
+      if (!liveMicStatusEl) return;
+      if (!activeRoom || room !== activeRoom || !isInRoom) {
+        liveMicStatusEl.textContent = '🎙️ Waiting for microphone status…';
+        return;
+      }
+      const participants = [activeRoom.localParticipant, ...activeRoom.remoteParticipants.values()];
+      const micNames = participants
+        .filter(participantMicrophoneIsOn)
+        .map(participant => participant.name || participant.identity || 'Participant');
+      const speakers = activeSpeakerParticipants
+        .filter(participant => participantMicrophoneIsOn(participant))
+        .map(participant => participant.name || participant.identity || 'Participant');
+      const preview = names => names.slice(0, 4).join(', ') + (names.length > 4 ? ` +${names.length - 4}` : '');
+      if (speakers.length) {
+        liveMicStatusEl.textContent = `🎙️ ${preview(speakers)} ${speakers.length === 1 ? 'is speaking' : 'are speaking'}`;
+      } else if (micNames.length) {
+        liveMicStatusEl.textContent = `🎙️ Mic on: ${preview(micNames)}`;
+      } else {
+        liveMicStatusEl.textContent = '🎙️ No microphones are on';
+      }
+    }
+
+    function updateParticipantCount() {
+      if (participantCountEl) participantCountEl.textContent = String(tiles.size);
+    }
+
+    function updateAutomaticFeaturedParticipant(activeRoom = room) {
+      if (!activeRoom || room !== activeRoom) return;
+      const participants = [activeRoom.localParticipant, ...activeRoom.remoteParticipants.values()];
+      const screenSharer = participants.find(participant => [...(participant.trackPublications?.values?.() || [])]
+        .some(publication => publication.source === Track.Source.ScreenShare && publication.isMuted !== true));
+      if (screenSharer) {
+        setFeaturedParticipant(screenSharer.identity, false);
+        return;
+      }
+      if (featuredIdentityPinned) return;
+      const activeSpeaker = activeSpeakerParticipants.find(participant => tiles.has(participant.identity));
+      if (activeSpeaker) setFeaturedParticipant(activeSpeaker.identity, false);
+    }
+
+    function activateHudTab(name) {
+      for (const tab of hudTabs) {
+        const selected = tab.dataset.hudTab === name;
+        tab.classList.toggle('is-active', selected);
+        tab.setAttribute('aria-selected', String(selected));
+      }
+      for (const panel of document.querySelectorAll('.hud-panel')) {
+        panel.hidden = panel.id !== `hud${name[0].toUpperCase()}${name.slice(1)}Panel`;
+      }
+    }
+
+    function setParticipantsExpanded(expanded) {
+      roomStage.classList.toggle('participants-expanded', expanded);
+      participantDrawer.classList.toggle('is-expanded', expanded);
+      seeMoreParticipantsButton.setAttribute('aria-expanded', String(expanded));
+      seeMoreParticipantsButton.textContent = expanded ? 'Show less ↑' : 'See more ↓';
+      if (expanded) participantDrawer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      else document.getElementById('featuredVideoStage').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
 
     function setActiveSpeakers(speakers, activeRoom = room) {
       if (activeRoom && room !== activeRoom) return;
@@ -1688,6 +2452,8 @@
       activeSpeakerIdentities.clear();
       for (const participant of activeSpeakerParticipants) activeSpeakerIdentities.add(participant.identity);
       for (const [identity, tile] of tiles) tile.classList.toggle('is-speaking', activeSpeakerIdentities.has(identity));
+      updateLiveMicStatus(activeRoom);
+      updateAutomaticFeaturedParticipant(activeRoom);
 
       if (!activeSpeakerParticipants.length) {
         hideActiveSpeakerNotice();
@@ -1768,19 +2534,23 @@
     }
 
     function handleLocalTrackMute(publication, participant, muted) {
-      if (!room || participant !== room.localParticipant) return;
-      const kind = publication.source === Track.Source.Microphone
-        ? 'microphone'
-        : publication.source === Track.Source.Camera ? 'camera' : null;
-      if (!kind) return;
-      const button = kind === 'microphone' ? micButton : cameraButton;
-      const wasEnabled = button.dataset.enabled === 'true';
-      syncMediaButton(button, kind);
-      if (muted && wasEnabled && !localMediaMutationInProgress.has(kind)) {
-        addMeetingMessage(kind === 'microphone'
-          ? 'Your microphone was muted by a moderator.'
-          : 'Your camera was turned off by a moderator.', true);
+      if (room && participant === room.localParticipant) {
+        const kind = publication.source === Track.Source.Microphone
+          ? 'microphone'
+          : publication.source === Track.Source.Camera ? 'camera' : null;
+        if (kind) {
+          const button = kind === 'microphone' ? micButton : cameraButton;
+          const wasEnabled = button.dataset.enabled === 'true';
+          syncMediaButton(button, kind);
+          if (muted && wasEnabled && !localMediaMutationInProgress.has(kind)) {
+            addMeetingMessage(kind === 'microphone'
+              ? 'Your microphone was muted by a moderator.'
+              : 'Your camera was turned off by a moderator.', true);
+          }
+        }
       }
+      updateLiveMicStatus(room);
+      updateAutomaticFeaturedParticipant(room);
     }
 
     async function toggleLocalMedia(kind, button) {
@@ -1805,10 +2575,13 @@
       }
     }
 
-    function setFeaturedParticipant(identity) {
+    function setFeaturedParticipant(identity, isManual = true) {
       const tile = tiles.get(identity);
       if (!tile) return;
+      const previousTile = featuredIdentity ? tiles.get(featuredIdentity) : null;
+      if (previousTile && previousTile !== tile && previousTile.parentElement === featuredParticipantHost) participantsEl.prepend(previousTile);
       featuredIdentity = identity;
+      featuredIdentityPinned = isManual;
       for (const [participantIdentity, participantTileEl] of tiles) {
         const isFeatured = participantIdentity === identity;
         participantTileEl.classList.toggle('is-featured', isFeatured);
@@ -1822,6 +2595,9 @@
       participantsEl.prepend(tile);
       const localTile = tiles.get(room?.localParticipant?.identity);
       if (localTile && tile !== localTile) participantsEl.prepend(localTile);
+      participantsEl.querySelector('.empty')?.remove();
+      featuredParticipantHost.replaceChildren(tile);
+      updateParticipantCount();
       updateSpotlightModerationControls();
     }
 
@@ -1900,12 +2676,18 @@
     }
 
     function detachTrack(track) {
+      const element = attachedTracks.get(track);
+      const tile = element?.closest('.participant');
+      const wasScreenShare = element?.classList.contains('participant-screen-share') === true;
       try {
         track.detach().forEach(removeMediaElement);
       } catch (error) {
         console.warn('Could not detach a meeting track:', error);
       }
       attachedTracks.delete(track);
+      if (wasScreenShare) tile?.querySelectorAll('video:not(.participant-screen-share)').forEach(video => { video.hidden = false; });
+      updateAutomaticFeaturedParticipant(room);
+      updateLiveMicStatus(room);
     }
 
     function detachParticipantTracks(participant) {
@@ -1930,8 +2712,11 @@
       }
       tiles.clear();
       featuredIdentity = null;
+      featuredIdentityPinned = false;
       joinedAsUmukomite = false;
       participantsEl.replaceChildren();
+      featuredParticipantHost.replaceChildren(featuredStagePlaceholder);
+      updateParticipantCount();
     }
 
     function showEmptyRoom(message) {
@@ -1939,6 +2724,9 @@
       empty.className = 'empty';
       empty.textContent = message;
       participantsEl.replaceChildren(empty);
+      featuredStagePlaceholder.querySelector('span:last-child').textContent = message;
+      featuredParticipantHost.replaceChildren(featuredStagePlaceholder);
+      updateParticipantCount();
     }
 
     async function checkConfiguration() {
@@ -2020,34 +2808,45 @@
         participantsEl.querySelector('.empty')?.remove();
         participantsEl.append(tile);
         syncRaisedHandTile(tile, participant.identity);
+        updateParticipantCount();
       }
       if (participant.isLocal && reactionPickerWrap.parentElement !== tile) tile.append(reactionPickerWrap);
       syncMeetingPauseButton();
       return tile;
     }
 
-    function attachTrack(track, participant) {
+    function attachTrack(track, participant, publication = null) {
       if (attachedTracks.has(track)) return;
       if (track.kind === Track.Kind.Audio && participant.isLocal) return;
       const tile = participantTile(participant);
+      const trackSource = publication?.source || [...participant.trackPublications.values()].find(item => item.track === track)?.source;
       const element = track.attach();
       attachedTracks.set(track, element);
       element.autoplay = true;
       if (participant.isLocal) element.muted = true;
       if (track.kind === Track.Kind.Video) {
         element.playsInline = true;
-        tile.querySelectorAll('video').forEach(removeMediaElement);
+        if (trackSource === Track.Source.ScreenShare) {
+          element.classList.add('participant-screen-share');
+          tile.querySelectorAll('video:not(.participant-screen-share)').forEach(video => { video.hidden = true; });
+        } else if (tile.querySelector('video.participant-screen-share:not([hidden])')) {
+          element.hidden = true;
+        } else {
+          tile.querySelectorAll('video:not(.participant-screen-share)').forEach(removeMediaElement);
+        }
         tile.prepend(element);
       } else {
         tile.append(element);
       }
       element.play?.().catch(() => setStatus('Room connected. Tap the video or audio control if playback is blocked.', ''));
+      updateAutomaticFeaturedParticipant(room);
     }
 
     function removeParticipant(participant) {
       detachParticipantTracks(participant);
       raisedHandIdentities.delete(participant.identity);
       lastReactionReceivedAt.delete(participant.identity);
+      lastWeakConnectionNoticeAt.delete(participant.identity);
       syncHandButton();
       if (activeSpeakerIdentities.has(participant.identity)) {
         setActiveSpeakers(activeSpeakerParticipants.filter(speaker => speaker.identity !== participant.identity));
@@ -2058,15 +2857,19 @@
       if (isInRoom) addMeetingMessage(`${participant.name || participant.identity} left the meeting.`);
       if (!tiles.size) {
         featuredIdentity = null;
+        featuredIdentityPinned = false;
         showEmptyRoom('Waiting for participants.');
       } else if (featuredIdentity === participant.identity) {
         const localIdentity = room?.localParticipant.identity;
-        setFeaturedParticipant(tiles.has(localIdentity) ? localIdentity : tiles.keys().next().value);
+          setFeaturedParticipant(tiles.has(localIdentity) ? localIdentity : tiles.keys().next().value, false);
       }
+      updateParticipantCount();
+      updateLiveMicStatus(room);
     }
 
     function handleRoomDisconnected(activeRoom, reason) {
       if (isPageLeaving) return;
+      void endMeetingAttendance(activeRoom);
       const wasModeratorRemoved = reason === DisconnectReason.PARTICIPANT_REMOVED || reason === DisconnectReason.ROOM_DELETED;
       if (publishedMeetingState || wasModeratorRemoved) {
         clearActiveMeetingState();
@@ -2093,6 +2896,7 @@
 
     async function leaveRoom() {
       const leavingRoom = room;
+      await endMeetingAttendance(leavingRoom);
       clearActiveMeetingState();
       publishedMeetingState = false;
       autoRejoinState = null;
@@ -2172,30 +2976,47 @@
           adaptiveStream: true,
           dynacast: true,
           disconnectOnPageLeave: true,
+          audioCaptureDefaults: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          },
           videoCaptureDefaults: {
-            resolution: VideoPresets.h720.resolution,
+            resolution: VideoPresets.h540.resolution,
             frameRate: 30,
           },
           publishDefaults: {
-            videoEncoding: VideoPresets.h720.encoding,
+            videoEncoding: VideoPresets.h540.encoding,
+            simulcast: true,
+            dtx: true,
           },
         });
         const activeRoom = room;
-        room.on(RoomEvent.TrackSubscribed, (track, _publication, participant) => attachTrack(track, participant));
+        room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => attachTrack(track, participant, publication));
         room.on(RoomEvent.TrackUnsubscribed, track => detachTrack(track));
         room.on(RoomEvent.LocalTrackPublished, (publication, participant) => {
-          if (publication.track) attachTrack(publication.track, participant);
+          if (publication.track) attachTrack(publication.track, participant, publication);
         });
         room.on(RoomEvent.LocalTrackUnpublished, publication => {
           if (publication.track) detachTrack(publication.track);
           syncLocalMediaControls();
+          updateLiveMicStatus(activeRoom);
+          updateAutomaticFeaturedParticipant(activeRoom);
         });
         room.on(RoomEvent.TrackMuted, (publication, participant) => handleLocalTrackMute(publication, participant, true));
         room.on(RoomEvent.TrackUnmuted, (publication, participant) => handleLocalTrackMute(publication, participant, false));
         room.on(RoomEvent.ActiveSpeakersChanged, speakers => setActiveSpeakers(speakers, activeRoom));
         room.on(RoomEvent.DataReceived, (payload, participant) => handleMeetingData(payload, participant, activeRoom));
+        room.on(RoomEvent.ConnectionQualityChanged, (quality, participant) => {
+          if (room !== activeRoom || !participant || ![ConnectionQuality.Poor, ConnectionQuality.Lost].includes(quality)) return;
+          const now = Date.now();
+          if (now - (lastWeakConnectionNoticeAt.get(participant.identity) || 0) < 30_000) return;
+          lastWeakConnectionNoticeAt.set(participant.identity, now);
+          addMeetingMessage(`${participant.name || participant.identity} is having weak internet.`);
+        });
         room.on(RoomEvent.ParticipantConnected, participant => {
           participantTile(participant);
+          updateLiveMicStatus(activeRoom);
           syncMeetingLeaders(activeRoom.metadata, activeRoom);
           const localIdentity = activeRoom.localParticipant.identity;
           if (raisedHandIdentities.has(localIdentity)) {
@@ -2231,6 +3052,7 @@
         await room.localParticipant.setCameraEnabled(false);
         syncLocalMediaControls();
         isInRoom = true;
+        void startMeetingAttendance(activeRoom);
         publishMeetingState({
           active: true,
           roomName: data.roomName,
@@ -2245,14 +3067,15 @@
         syncMeetingLeaders(activeRoom.metadata, activeRoom);
         syncMeetingPauseFromRoomMetadata(activeRoom.metadata);
         participantTile(room.localParticipant);
-        setFeaturedParticipant(room.localParticipant.identity);
+        setFeaturedParticipant(room.localParticipant.identity, false);
         for (const participant of room.remoteParticipants.values()) {
           participantTile(participant);
           for (const publication of participant.trackPublications.values()) {
-            if (publication.track) attachTrack(publication.track, participant);
+            if (publication.track) attachTrack(publication.track, participant, publication);
           }
         }
         setActiveSpeakers([room.localParticipant, ...room.remoteParticipants.values()].filter(participant => participant.isSpeaking), activeRoom);
+        updateLiveMicStatus(activeRoom);
         screenButton.textContent = 'Share screen';
         setRoomControlsVisible(true);
         await refreshMeetingControlState();
@@ -2287,6 +3110,11 @@
     handButton.addEventListener('click', () => { void toggleRaisedHand(); });
     reactionPickerButton.addEventListener('click', () => setReactionPickerOpen(reactionPicker.hidden));
     reactionButtons.forEach(button => button.addEventListener('click', () => { void sendMeetingReaction(button.dataset.reaction); }));
+    quickReactionButtons.forEach(button => button.addEventListener('click', () => { void sendMeetingReaction(button.dataset.reaction); }));
+    hudTabs.forEach(button => button.addEventListener('click', () => activateHudTab(button.dataset.hudTab)));
+    seeMoreParticipantsButton.addEventListener('click', () => {
+      setParticipantsExpanded(!roomStage.classList.contains('participants-expanded'));
+    });
     document.addEventListener('pointerdown', event => {
       if (!(event.target instanceof Element) || !event.target.closest('.reaction-picker-wrap')) setReactionPickerOpen(false);
     });
@@ -2311,11 +3139,20 @@
       }
     });
     document.getElementById('leaveButton').addEventListener('click', leaveRoom);
-    function markPageLeaving() {
-      isPageLeaving = true;
+    function markPageLeaving() { isPageLeaving = true; }
+    function recordAttendancePageExit() {
+      if (!attendanceSessionId) return;
+      const sessionId = attendanceSessionId;
+      const displayName = attendanceRoom?.localParticipant?.name || nameInput.value.trim();
+      attendanceSessionId = '';
+      attendanceRoom = null;
+      void sendAttendanceAction('meeting-attendance-leave', { sessionId, displayName }, true)
+        .catch(error => console.warn('Could not record meeting attendance leave:', error));
     }
     window.addEventListener('beforeunload', markPageLeaving);
     window.addEventListener('pagehide', markPageLeaving);
+    window.addEventListener('beforeunload', recordAttendancePageExit);
+    window.addEventListener('pagehide', recordAttendancePageExit);
     window.addEventListener('pageshow', () => { isPageLeaving = false; });
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) void refreshScheduledMeetingNotice();

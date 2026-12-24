@@ -28,6 +28,24 @@ for (const file of protectedFiles) {
 }
 
 try {
+  const netlifyConfig = await readFile(new URL('../netlify.toml', import.meta.url), 'utf8');
+  const blocks = netlifyConfig.split('[[redirects]]').slice(1);
+  const hasBlockedConsoleRedirect = blocks.some(block =>
+    /\bfrom\s*=\s*["']\/dev-secret\.html["']/.test(block)
+    && /\bto\s*=\s*["']\/404\.html["']/.test(block)
+    && /\bstatus\s*=\s*404\b/.test(block)
+    && /\bforce\s*=\s*true\b/.test(block)
+  );
+  if (!hasBlockedConsoleRedirect) {
+    console.error('Build blocked: /dev-secret.html must force a 404 redirect on Netlify.');
+    process.exitCode = 1;
+  }
+} catch (error) {
+  console.error(`Build blocked: could not verify the Netlify local-console redirect (${error.message}).`);
+  process.exitCode = 1;
+}
+
+try {
   const assetLinks = JSON.parse(await readFile(new URL('../.well-known/assetlinks.json', import.meta.url), 'utf8'));
   if (!Array.isArray(assetLinks)) throw new Error('the root JSON value must be an array');
 } catch (error) {

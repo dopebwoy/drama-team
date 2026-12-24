@@ -35,7 +35,7 @@ test('store page loads its cacheable stylesheet and deferred page script', async
   assert.match(css, /@media \(max-width: 768px\)/);
   assert.match(serviceWorker, /['"]\/store\.css['"]/);
   assert.match(serviceWorker, /['"]\/store\.js['"]/);
-  assert.match(serviceWorker, /drama-team-shell-v10/);
+  assert.match(serviceWorker, /drama-team-shell-v11/);
   const scripts = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*>/gi)].map(([, src]) => src);
   const order = ['/pwa.js', '/meeting-float.js', '/upload-runner.js', '/guard.js', '@supabase/supabase-js@2', './store.js']
     .map(script => scripts.findIndex(src => src.includes(script)));
@@ -154,7 +154,7 @@ test('photo uploads continue across pages with one shared runner, stop controls,
   assert.match(serviceWorker, /PHOTO_ITEM_RENEW_MS = 20 \* 1000/);
   assert.match(serviceWorker, /'\/upload-runner\.js'/);
   assert.match(serviceWorker, /'\/upload-worker\.js'/);
-  assert.match(serviceWorker, /drama-team-shell-v10/);
+  assert.match(serviceWorker, /drama-team-shell-v11/);
   for (const file of ['upload-runner.js', 'upload-worker.js']) {
     const result = spawnSync(process.execPath, ['--check', path.join(projectRoot, file)], { encoding: 'utf8' });
     assert.equal(result.status, 0, `${file} did not parse: ${result.stderr}`);

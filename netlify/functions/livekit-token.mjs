@@ -3,6 +3,8 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { verifyManagerSession } from '../manager-session.mjs';
 import { readMeetingLeaderDevices, readMeetingPauseState } from '../meeting-pause.mjs';
 import { localCorsPreflight, withLocalCors } from '../local-dev.mjs';
+import { config as supabaseConfig } from '../contributions-api.mjs';
+import { logSiteActivity } from '../site-activity.mjs';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -101,7 +103,7 @@ async function handleLivekitTokenRequest(request) {
       identity,
       name,
       metadata: JSON.stringify({ role, deviceId }),
-      ttl: '10m'
+      ttl: '60m'
     });
     accessToken.addGrant({
       roomJoin: true,
@@ -111,6 +113,15 @@ async function handleLivekitTokenRequest(request) {
     });
     const token = await accessToken.toJwt();
     const meetingControlToken = createMeetingControlToken(identity, config.roomName, config.apiSecret);
+    try {
+      await logSiteActivity(supabaseConfig(), {
+        deviceId,
+        actorName: name,
+        actionType: 'Meeting Token Issued',
+        targetDetail: `${role} · ${config.roomName}`,
+        pagePath: '/meeting.html'
+      });
+    } catch { /* Analytics must not prevent an authorized meeting join. */ }
     return json({ token, meetingControlToken, serverUrl: config.serverUrl, roomName: config.roomName, role, meetingPaused: meetingPause.paused });
   } catch (error) {
     console.error('LiveKit token creation failed:', error);

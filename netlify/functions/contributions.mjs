@@ -1,4 +1,5 @@
-import { cleanString, config, db, json, manager, uuid, sitePaused, summarizeLedger, hashTreasurerPin, verifyTreasurerPin, uploadTreasurerPhoto } from '../contributions-api.mjs';
+import { cleanString, config, db, json, manager, uuid, sitePaused, summarizeLedger, hashTreasurerPin, verifyTreasurerPin, uploadTreasurerPhoto, verifyDeviceToken } from '../contributions-api.mjs';
+import { logSiteActivity } from '../site-activity.mjs';
 
 const activeEventQuery = new URLSearchParams({ select: '*', active: 'eq.true', order: 'created_at.desc', limit: '1' });
 
@@ -11,6 +12,8 @@ export default async function handler(request) {
   let cfg;
   try { cfg = config(); } catch { return json({ error: 'Contributions are not configured.' }, 503); }
   try {
+    const requestDeviceId = request.headers.get('x-dtf-device-id') || '';
+    const activityDeviceId = /^[0-9a-f-]{36}$/i.test(requestDeviceId) && verifyDeviceToken(requestDeviceId, request.headers.get('x-dtf-device-token')) ? requestDeviceId : null;
     if (await sitePaused(cfg) && !(body.action?.startsWith('developer-'))) return json({ error: 'Website temporarily paused.' }, 503);
     if (request.method === 'GET') {
       const [events, settings] = await Promise.all([
@@ -29,6 +32,7 @@ export default async function handler(request) {
       if (!event) return json({ error: 'There is no active contribution event.' }, 404);
       if (!name || !/^07[89]\d{7}$/.test(phone) || !Number.isSafeInteger(amount) || amount < 1 || amount > 100_000_000) return json({ error: 'Enter your name, a valid Rwanda MTN number, and a valid FRW amount.' }, 400);
       const rows = await db(cfg, 'contribution_payments', '', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ event_id: event.id, member_name: name, phone, claimed_amount: amount, transaction_id: cleanString(body.transactionId, 80) || null, status: 'pending' }) });
+      await logSiteActivity(cfg, { deviceId: activityDeviceId, actorName: name, actionType: 'Payment Claimed', targetDetail: `${amount.toLocaleString()} FRW for ${event.title}`, pagePath: '/contributions.html' });
       return json({ ok: true, paymentId: rows?.[0]?.id || null, message: 'Your payment confirmation was submitted for treasurer verification.' }, 201);
     }
     if (body.action === 'comment') {
@@ -123,6 +127,7 @@ export default async function handler(request) {
         headers: { Prefer: 'return=representation' }
       });
       if (!removed?.length) return json({ error: 'Approved payment was not removed.' }, 404);
+      await logSiteActivity(cfg, { deviceId: activityDeviceId, actorName: session.name, actionType: 'Payment Deleted', targetDetail: payment.member_name, pagePath: '/contributions.html' });
       return json({ ok: true, memberName: payment.member_name });
     }
     if (body.action === 'approve-payment') {
@@ -136,6 +141,7 @@ export default async function handler(request) {
       const result = await db(cfg, 'contribution_payments', `id=eq.${body.paymentId}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'approved', verified_amount: amount, verified_by: session.name }) });
       if (!result?.length) return json({ error: 'Payment was not found.' }, 404);
       const payment = result[0];
+      await logSiteActivity(cfg, { deviceId: activityDeviceId, actorName: session.name, actionType: 'Payment Approved', targetDetail: `${payment.member_name} · ${amount.toLocaleString()} FRW`, pagePath: '/contributions.html' });
       return json({ ok: true, memberName: payment.member_name, verifiedAmount: amount });
     }
     if (body.action === 'reject-payment') {
@@ -146,6 +152,7 @@ export default async function handler(request) {
       if(!paymentRows?.length || paymentRows[0].event_id!==active.id) return json({error:'Payment does not belong to the active event.'},404);
       const result = await db(cfg, 'contribution_payments', `id=eq.${body.paymentId}`, { method:'PATCH', headers:{Prefer:'return=representation'}, body:JSON.stringify({status:'rejected',verified_by:session.name}) });
       if (!result?.length) return json({error:'Payment was not found.'},404);
+      await logSiteActivity(cfg, { deviceId: activityDeviceId, actorName: session.name, actionType: 'Payment Rejected', targetDetail: result[0].member_name, pagePath: '/contributions.html' });
       return json({ok:true,memberName:result[0].member_name});
     }
     if (body.action === 'request-phone-change') {

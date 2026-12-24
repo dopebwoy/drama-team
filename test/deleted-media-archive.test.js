@@ -89,6 +89,7 @@ test('photo deletion archives original and thumbnail before removing Supabase st
   const uploaded = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
+    if (url.pathname.endsWith('/site_activity_logs')) return new Response(null, { status: 204 });
     if (url.hostname === 'api.backblazeb2.com') return b2Authorization();
     if (url.hostname === 'api.test' && url.pathname.endsWith('/b2_get_upload_url')) {
       return jsonResponse({ uploadUrl: `https://upload.test/${uploaded.length + 1}`, authorizationToken: 'upload-token' });
@@ -177,6 +178,7 @@ test('photo delete keeps its Supabase files and row when B2 archiving fails', as
   const sequence = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
+    if (url.pathname.endsWith('/site_activity_logs')) return new Response(null, { status: 204 });
     if (url.hostname === 'api.backblazeb2.com') return b2Authorization();
     if (url.hostname === 'test.supabase.co' && url.pathname === '/rest/v1/site_settings') return jsonResponse([{ value: 0 }]);
     if (url.hostname === 'api.test' && url.pathname.endsWith('/b2_get_upload_url')) {
@@ -219,6 +221,7 @@ test('video deletion copies B2 original and Supabase thumbnail before deleting t
   let copyRequest;
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
+    if (url.pathname.endsWith('/site_activity_logs')) return new Response(null, { status: 204 });
     if (url.hostname === 'api.backblazeb2.com') return b2Authorization();
     if (url.hostname === 'test.supabase.co' && url.pathname === '/rest/v1/site_settings') return jsonResponse([{ value: 0 }]);
     if (url.hostname === 'api.test' && url.pathname.endsWith('/b2_list_file_versions')) {

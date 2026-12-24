@@ -35,11 +35,12 @@ export default async function handler(request) {
     const cfg = config();
     const rows = await db(cfg, 'site_settings', `select=value&key=eq.${SCHEDULE_KEY}&limit=1`);
     const scheduleRow = rows?.[0] || null;
+    const attendance = await updateMeetingAttendance(cfg, active);
 
     if (active) {
       if (scheduleRow) await clearSchedule(cfg);
       return json(
-        { active: true, ongoing: true, participantCount, scheduled: null, meetingPaused: meetingPause.paused, pauseChangedBy: meetingPause.changedBy, pauseUpdatedAt: meetingPause.updatedAt },
+        { active: true, ongoing: true, participantCount, scheduled: null, recentMeeting: null, meetingPaused: meetingPause.paused, pauseChangedBy: meetingPause.changedBy, pauseUpdatedAt: meetingPause.updatedAt },
         200,
         'no-store'
       );
@@ -72,7 +73,7 @@ export default async function handler(request) {
     }
 
     return json(
-      { active: false, ongoing: false, participantCount, scheduled: publicSchedule(scheduled), meetingPaused: meetingPause.paused, pauseChangedBy: meetingPause.changedBy, pauseUpdatedAt: meetingPause.updatedAt },
+      { active: false, ongoing: false, participantCount, scheduled: publicSchedule(scheduled), recentMeeting: attendance.recent, meetingPaused: meetingPause.paused, pauseChangedBy: meetingPause.changedBy, pauseUpdatedAt: meetingPause.updatedAt },
       200,
       'no-store'
     );
@@ -80,6 +81,49 @@ export default async function handler(request) {
     console.error('Live meeting status lookup failed:', error.message);
     return json({ error: 'Could not check the live meeting status.' }, 503);
   }
+}
+
+async function updateMeetingAttendance(cfg, active) {
+  try {
+    let sessionId = null;
+    if (active) {
+      const result = await db(cfg, 'rpc/ensure_active_meeting_session', '', { method: 'POST', body: '{}' });
+      sessionId = Array.isArray(result) ? result[0] : result;
+      if (sessionId && typeof sessionId === 'object') sessionId = sessionId.ensure_active_meeting_session || sessionId.id || null;
+    } else {
+      await db(cfg, 'rpc/complete_active_meeting_session', '', { method: 'POST', body: '{}' });
+    }
+    await db(cfg, 'rpc/archive_expired_meeting_sessions', '', { method: 'POST', body: '{}' });
+
+    if (active) return { sessionId: typeof sessionId === 'string' ? sessionId : null, recent: null };
+
+    const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const recentRows = await db(cfg, 'meeting_sessions', `select=id,started_at,ended_at&status=eq.completed&ended_at=gt.${encodeURIComponent(cutoff)}&order=ended_at.desc&limit=1`);
+    const recentSession = recentRows?.[0];
+    if (!recentSession) return { sessionId: null, recent: null };
+    const history = await db(cfg, 'meeting_attendance', `select=display_name,role,joined_at,left_at&session_id=eq.${recentSession.id}&order=joined_at.asc`);
+    return {
+      sessionId: null,
+      recent: {
+        id: recentSession.id,
+        started_at: recentSession.started_at,
+        ended_at: recentSession.ended_at,
+        attendance: publicAttendance(history)
+      }
+    };
+  } catch (error) {
+    console.error('Meeting attendance status could not be refreshed:', error.message);
+    return { sessionId: null, recent: null };
+  }
+}
+
+function publicAttendance(rows) {
+  return (Array.isArray(rows) ? rows : []).map(row => ({
+    display_name: String(row.display_name || 'Meeting participant').slice(0, 80),
+    role: row.role === 'umukomite' ? 'umukomite' : 'umufamiliye',
+    joined_at: row.joined_at,
+    left_at: row.left_at || null
+  }));
 }
 
 function validateSchedule(value) {

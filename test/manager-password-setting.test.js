@@ -27,6 +27,7 @@ test('password updates bump the session version and invalidate previously issued
   previousFetch=globalThis.fetch;
   globalThis.fetch=async(url,options={})=>{
     const parsed=new URL(String(url));
+    if(parsed.pathname.endsWith('/site_activity_logs'))return new Response(null,{status:204});
     assert.match(parsed.pathname,/\/rest\/v1\/site_settings$/);
     if(options.method==='POST'){
       const body=JSON.parse(options.body);

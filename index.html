@@ -540,6 +540,22 @@
             text-align: center;
         }
 
+        .meeting-recent-attendance {
+            margin: 0 0 20px;
+            padding: 16px 18px;
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            background: var(--panel);
+        }
+        .meeting-recent-attendance[hidden] { display: none !important; }
+        .meeting-recent-attendance h3 { margin: 0; color: var(--text); font-size: 1rem; }
+        .meeting-recent-attendance p { margin: 5px 0 10px; color: var(--muted); font: .8rem/1.4 system-ui,sans-serif; }
+        .meeting-recent-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font: .82rem/1.45 system-ui,sans-serif; }
+        .meeting-recent-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 7px 0; border-top: 1px solid var(--border); }
+        .meeting-recent-name { color: var(--text); font-weight: 700; }
+        .meeting-recent-role { color: var(--green-accent); }
+        .meeting-recent-time { flex: 1 1 100%; color: var(--muted); font-size: .74rem; }
+
         footer {
             padding: 30px 0 50px;
             color: var(--muted);
@@ -613,6 +629,22 @@
             .latest-image,
             .latest-arrow { transition: none; }
         }
+        html[data-dtf-theme="light"] body {
+            background-image: linear-gradient(rgba(242, 245, 243, .66), rgba(242, 245, 243, .8)), url('./photos/imageonindex.png') !important;
+            background-position: center !important;
+            background-size: cover !important;
+            background-repeat: no-repeat !important;
+        }
+
+        html[data-dtf-theme="light"] a.latest-card:not(.btn):not(.button):not([role="button"]),
+        html[data-dtf-theme="light"] .latest-card :is(span, strong, small) {
+            color: #fff !important;
+        }
+        html[data-dtf-theme="light"] .latest-card .latest-card-date { color: #e2e8f0 !important; }
+        html[data-dtf-theme="light"] .latest-card::after {
+            background: linear-gradient(180deg, rgba(7, 11, 15, .38) 0%, rgba(7, 11, 15, .06) 30%, rgba(7, 11, 15, .86) 100%);
+        }
+
     </style>
     <!-- Google tag (gtag.js) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-M7B25JY4QZ"></script>
@@ -692,6 +724,11 @@
                     </div>
                     <a class="btn btn-primary meeting-live-join" href="meeting.html">Open meeting room</a>
                 </div>
+                <section class="meeting-recent-attendance" id="meetingRecentAttendance" aria-labelledby="meetingRecentAttendanceTitle" hidden>
+                    <h3 id="meetingRecentAttendanceTitle">Completed meeting attendance</h3>
+                    <p id="meetingRecentAttendanceEnded"></p>
+                    <ul class="meeting-recent-list" id="meetingRecentAttendanceList"></ul>
+                </section>
 
                 <div class="latest-header">
                     <div>
@@ -970,6 +1007,7 @@
             const countdown = document.getElementById("meetingCountdown");
             let checking = false;
             let scheduledEffectiveAt = null;
+            let recentAttendanceExpiryTimer = null;
 
             function formatMeetingDate(value) {
                 const date = new Date(value);
@@ -1006,6 +1044,52 @@
                 updateMeetingCountdown();
             }
 
+            function showRecentMeeting(meeting) {
+                const section = document.getElementById("meetingRecentAttendance");
+                const ended = document.getElementById("meetingRecentAttendanceEnded");
+                const list = document.getElementById("meetingRecentAttendanceList");
+                const endedAt = Date.parse(meeting?.ended_at || "");
+                const remaining = endedAt + 24 * 60 * 60 * 1000 - Date.now();
+                if (!section || !Number.isFinite(endedAt) || remaining <= 0) {
+                    if (section) section.hidden = true;
+                    clearTimeout(recentAttendanceExpiryTimer);
+                    return;
+                }
+                clearTimeout(recentAttendanceExpiryTimer);
+                recentAttendanceExpiryTimer = window.setTimeout(() => { section.hidden = true; }, remaining);
+                ended.textContent = `Meeting ended ${formatMeetingDate(endedAt)}. This summary is available for 24 hours.`;
+                list.replaceChildren();
+                for (const attendee of Array.isArray(meeting.attendance) ? meeting.attendance : []) {
+                    const row = document.createElement("li");
+                    row.className = "meeting-recent-row";
+                    const name = document.createElement("span");
+                    name.className = "meeting-recent-name";
+                    name.textContent = attendee.display_name || "Meeting participant";
+                    const role = document.createElement("span");
+                    role.className = "meeting-recent-role";
+                    role.textContent = attendee.role === "umukomite" ? "Umukomite" : "Umufamiliye";
+                    const joined = document.createElement("time");
+                    joined.className = "meeting-recent-time";
+                    joined.dateTime = attendee.joined_at || "";
+                    joined.textContent = `Joined ${formatMeetingDate(attendee.joined_at)}`;
+                    row.append(name, role, joined);
+                    if (attendee.left_at) {
+                        const left = document.createElement("span");
+                        left.className = "meeting-recent-time";
+                        left.textContent = `Left ${formatMeetingDate(attendee.left_at)}`;
+                        row.append(left);
+                    }
+                    list.append(row);
+                }
+                if (!list.childElementCount) {
+                    const empty = document.createElement("li");
+                    empty.className = "meeting-recent-time";
+                    empty.textContent = "Attendance details are not available for this meeting.";
+                    list.append(empty);
+                }
+                section.hidden = false;
+            }
+
             async function refreshMeetingStatus() {
                 if (checking) return;
                 checking = true;
@@ -1023,6 +1107,8 @@
                     const status = await response.json();
                     const count = Number(status.participantCount) || 0;
                     if (status.active === true || status.ongoing === true || count > 0) {
+                        document.getElementById("meetingRecentAttendance").hidden = true;
+                        clearTimeout(recentAttendanceExpiryTimer);
                         scheduledEffectiveAt = null;
                         scheduledCard.hidden = true;
                         detail.textContent = `${count} ${count === 1 ? "person is" : "people are"} in the meet now.`;
@@ -1031,6 +1117,7 @@
                     }
 
                     card.hidden = true;
+                    showRecentMeeting(status.recentMeeting);
                     if (status.scheduled) {
                         showScheduledMeeting(status.scheduled);
                     } else {

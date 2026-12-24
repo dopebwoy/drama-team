@@ -71,6 +71,13 @@
 
         @media (max-width:880px){.grid{grid-template-columns:minmax(0,1fr)} nav{justify-content:center; flex-wrap:wrap} .container{padding:16px 0}}
         @media (max-width:480px){nav{align-items:flex-start; flex-direction:column} nav div{gap:12px}.container{width:calc(100% - 24px)}.info{padding:14px}}
+        html[data-dtf-theme="light"] body {
+            background-image: linear-gradient(rgba(242, 245, 243, .7), rgba(242, 245, 243, .82)), url('./photos/backoncontact.jpg') !important;
+            background-position: center !important;
+            background-size: cover !important;
+            background-repeat: no-repeat !important;
+        }
+
     </style>
 </head>
 <body>
@@ -142,7 +149,12 @@
             await window.withButtonLoading(sendMessageButton, async () => { try {
                 const response = await fetch('/.netlify/functions/contact-submit', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        ...(window.dtfDeviceId ? { 'x-dtf-device-id': window.dtfDeviceId } : {}),
+                        ...(window.dtfDeviceToken?.() ? { 'x-dtf-device-token': window.dtfDeviceToken() } : {})
+                    },
                     body: JSON.stringify({
                         name: formData.get('name'),
                         message: formData.get('message'),

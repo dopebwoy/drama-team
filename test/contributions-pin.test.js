@@ -17,6 +17,7 @@ function mockSupabase(){
   paymentUpdates=0;eventUpdates=0;paymentInserts=0;paymentDeletes=0;
   globalThis.fetch=async(url,options={})=>{
     const parsed=new URL(String(url));const table=parsed.pathname.split('/').at(-1);const method=options.method||'GET';
+    if(table==='site_activity_logs')return new Response(null,{status:204});
     if(table==='site_settings')return new Response(JSON.stringify([{value:false}]),{status:200});
     if(table==='contribution_events'){
       if(method==='GET')return new Response(JSON.stringify([event]),{status:200});

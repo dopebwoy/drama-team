@@ -115,7 +115,6 @@
     </main>
 
     <div id="imageModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Media preview">
-        <button type="button" id="downloadImage" title="Download this image">Download</button>
         <button type="button" id="close" aria-label="Close image preview">&times;</button>
         <button type="button" class="modal-nav" id="previousMedia" aria-label="Previous media">&#10094;</button>
         <div id="modalViewer">
@@ -124,6 +123,15 @@
             <p id="mediaCaption"></p>
         </div>
         <button type="button" class="modal-nav" id="nextMedia" aria-label="Next media">&#10095;</button>
+        <div class="modal-action-rail" id="modalActionRail" aria-label="Media actions">
+            <button type="button" class="gallery-like-button modal-group-like" id="modalGroupLike" aria-label="Like this gallery group" aria-pressed="false">
+                <span class="gallery-like-heart" aria-hidden="true">&#9825;</span>
+                <span class="gallery-like-count" id="modalGroupLikeCount">0</span>
+            </button>
+            <button type="button" id="downloadImage" class="media-download-button" title="Download this media" aria-label="Download this media">
+                <span aria-hidden="true">&#8595;</span><span class="download-label">Download</span>
+            </button>
+        </div>
     </div>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>

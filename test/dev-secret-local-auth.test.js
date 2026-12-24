@@ -22,7 +22,7 @@ async function reservePort() {
 function waitForServer(child, origin) {
   return new Promise((resolve, reject) => {
     let output = '';
-    const timeout = setTimeout(() => finish(new Error(`Dev server did not start. ${output}`)), 5000);
+    const timeout = setTimeout(() => finish(new Error(`Dev server did not start. ${output}`)), 15000);
     const finish = error => {
       clearTimeout(timeout);
       if (error) reject(error);

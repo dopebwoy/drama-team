@@ -31,6 +31,10 @@ beforeEach(() => {
   RoomServiceClient.prototype.listParticipants = async () => participants;
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
+    if (url.pathname.endsWith('/rpc/ensure_active_meeting_session')) return json(participants.length ? '67ab89cd-0123-4ef5-89ab-cdef01234567' : null);
+    if (url.pathname.endsWith('/rpc/complete_active_meeting_session')) return json(null);
+    if (url.pathname.endsWith('/rpc/archive_expired_meeting_sessions')) return json(0);
+    if (url.pathname.endsWith('/meeting_attendance') || url.pathname.endsWith('/meeting_sessions')) return json([]);
     if (url.pathname !== '/rest/v1/site_settings') throw new Error(`Unexpected request ${init.method || 'GET'} ${url}`);
     if (url.searchParams.get('key') === 'eq.umukomite_session_version') return json([{ value: 0 }]);
     if (init.method === 'POST') {

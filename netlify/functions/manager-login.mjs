@@ -1,6 +1,7 @@
 import { createManagerSessionWithVersion } from '../manager-session.mjs';
-import { config, db } from '../contributions-api.mjs';
+import { config, db, verifyDeviceToken } from '../contributions-api.mjs';
 import { timingSafeEqual } from 'node:crypto';
+import { logSiteActivity } from '../site-activity.mjs';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -16,10 +17,11 @@ export default async function handler(request) {
 
   const name = typeof body?.name === 'string' ? body.name.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80) : '';
   const password = typeof body?.password === 'string' ? body.password : '';
+  let cfg = null;
   let expectedPassword = null;
   let sessionVersion = 0;
   try {
-    const cfg = config();
+    cfg = config();
     const rows = await db(cfg, 'site_settings', 'select=key,value&key=in.(umukomite_password,umukomite_session_version)');
     const stored = rows?.find(row => row.key === 'umukomite_password')?.value;
     if (typeof stored === 'string' && stored.trim()) expectedPassword = stored;
@@ -43,7 +45,10 @@ export default async function handler(request) {
   }
 
   try {
-    return json({ name, sessionToken: createManagerSessionWithVersion(name, 8 * 60 * 60, sessionVersion), expiresIn: 8 * 60 * 60 });
+    const sessionToken = createManagerSessionWithVersion(name, 8 * 60 * 60, sessionVersion);
+    const deviceId = typeof body.deviceId === 'string' && verifyDeviceToken(body.deviceId, body.deviceToken) ? body.deviceId : null;
+    await logSiteActivity(cfg, { deviceId, actorName: name, actionType: 'Umukomite Login', targetDetail: 'Manager session started', pagePath: '/login.html' });
+    return json({ name, sessionToken, expiresIn: 8 * 60 * 60 });
   } catch (error) {
     console.error('Could not issue manager session:', error.message);
     return json({ error: 'Manager sign-in could not be completed.' }, 503);

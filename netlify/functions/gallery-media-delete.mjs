@@ -1,6 +1,7 @@
 import { verifyManagerSession } from '../manager-session.mjs';
 import { verifyDeviceToken } from '../contributions-api.mjs';
 import { authorizeB2, copyCurrentB2File, deleteB2FileVersions, getB2Config, uploadB2File } from '../b2-storage.mjs';
+import { logSiteActivity } from '../site-activity.mjs';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -348,6 +349,7 @@ export default async function handler(request) {
   catch (error) { return json({ error: error.message }, 503); }
 
   const deletedBy = await resolveDeletedBy(config, body);
+  const activityDeviceId = typeof body.deviceId === 'string' && verifyDeviceToken(body.deviceId, body.deviceToken) ? body.deviceId : null;
   const deletedIds = [];
   const failed = [];
   for (const id of ids) {
@@ -355,6 +357,13 @@ export default async function handler(request) {
       if (mediaType === 'photo') await deletePhoto(config, b2Auth, id, { skipStorage: body.skipStorage === true, deletedBy });
       else await deleteVideo(config, b2Auth, id, { deletedBy });
       deletedIds.push(id);
+      await logSiteActivity(config, {
+        deviceId: activityDeviceId,
+        actorName: deletedBy,
+        actionType: mediaType === 'video' ? 'Deleted Video' : 'Deleted Photo',
+        targetDetail: `Media ID ${id}`,
+        pagePath: '/umukomite.html'
+      });
       try { await updateMassDeleteAlert(config); }
       catch (error) { console.warn('Could not update the developer mass-deletion alert:', error.message); }
     } catch (error) {

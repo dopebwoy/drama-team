@@ -14,6 +14,7 @@ function deviceToken() { const exp=String(Math.floor(Date.now()/1000)+3600);retu
 function mockDevice({blocked=false,banned=false,paused=false}={}) {
   globalThis.fetch=async url=>{
     const u=String(url);
+    if(u.includes('/site_activity_logs')) return new Response(null,{status:204});
     if(u.includes('/site_settings') && u.includes('meeting_paused')) return new Response(JSON.stringify([{value:meetingPaused}]),{status:200});
     if(u.includes('/site_settings') && u.includes('meeting_leader_devices')) return new Response(JSON.stringify([{value:meetingLeaderDevices}]),{status:200});
     if(u.includes('/site_settings')) return new Response(JSON.stringify([{value:paused}]),{status:200});

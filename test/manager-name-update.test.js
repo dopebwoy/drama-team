@@ -21,6 +21,7 @@ test('a repeat manager login saves the newly entered name and role to the existi
 
   globalThis.fetch = async (input, options = {}) => {
     const url = new URL(String(input));
+    if (url.pathname.endsWith('/site_activity_logs')) return new Response(null, { status: 204 });
     if (url.pathname === '/rest/v1/site_settings') {
       return new Response(JSON.stringify([
         { key: 'umukomite_password', value: 'manager-name-test-password' },

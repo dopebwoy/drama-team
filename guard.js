@@ -10,6 +10,16 @@
     }
     return '';
   }
+  function readableErrorDetail(detail) {
+    if (!detail) return '';
+    let clean = String(detail).split(/\n\s*at\s|\n(?:Error|TypeError|ReferenceError):/)[0].trim();
+    try {
+      const parsed = JSON.parse(clean);
+      clean = errorDetails(parsed);
+    } catch { /* Keep a readable server or browser message. */ }
+    if (!clean || /^\s*[\[{]/.test(clean) || /\b(?:stack trace|\n\s*at\s+[\w.$<>]+\s*\()/i.test(clean)) return '';
+    return clean.length <= 220 ? clean : `${clean.slice(0, 217)}...`;
+  }
   window.formatFriendlyError = function(error, response) {
     const detail = errorDetails(error);
     const status = Number(response?.status || error?.status || error?.statusCode || error?.response?.status || /\b(?:http\s*)?(401|403|408|404|504)\b/i.exec(detail)?.[1]) || 0;
@@ -23,12 +33,21 @@
     if (status === 401 || /unauthori[sz]ed|session (?:has )?expired|invalid session|expired token|invalid jwt|jwt expired|missing jwt/.test(combined)) {
       return 'Your session has expired. Please sign in again.';
     }
-    if (/timed? ?out|timeout|slow response|aborted without reason|signal is aborted/.test(combined) || (error?.name === 'AbortError' && !/stop|cancel/i.test(detail))) {
+    if (status === 408 || status === 504 || /timed? ?out|timeout|slow response|aborted without reason|signal is aborted/.test(combined) || (error?.name === 'AbortError' && !/stop|cancel/i.test(detail))) {
       return 'Your internet connection seems very slow or weak. Please try again.';
     }
-    if (/failed to fetch|networkerror|network request failed|load failed|offline|internet connection/.test(combined) || (typeof navigator !== 'undefined' && navigator.onLine === false && error)) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       return 'No internet connection. Please check your network and try again.';
     }
+    if (/failed to fetch|networkerror|network request failed|load failed|\boffline\b|internet connection/.test(combined)) {
+      const host = typeof location !== 'undefined' ? location.hostname : '';
+      if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1') {
+        return 'Could not reach the local server or database. Check that the dev server is running and that .env is configured.';
+      }
+      return 'The server could not be reached. Please try again.';
+    }
+    const readableDetail = readableErrorDetail(detail);
+    if (readableDetail) return readableDetail;
     if (/livekit|websocket|signaling|room connection/.test(combined)) {
       return 'The live meeting connection could not be completed. Please check your internet connection and try again.';
     }
@@ -39,15 +58,6 @@
       return 'The server sent an unreadable response. Please try again.';
     }
     if (status >= 500) return 'The service is temporarily unavailable. Please try again later.';
-    if (detail) {
-      let clean = detail.split(/\n\s*at\s|\n(?:Error|TypeError|ReferenceError):/)[0].trim();
-      try {
-        const parsed = JSON.parse(clean);
-        clean = errorDetails(parsed) || '';
-      } catch { /* Keep the readable server or browser message. */ }
-      if (clean && !/^\s*[\[{]/.test(clean) && clean.length <= 220 && !/\b(?:stack trace| at [\w.$<>]+ \()/i.test(clean)) return clean;
-    }
-    if (status === 408 || status === 504) return 'Your internet connection seems very slow or weak. Please try again.';
     if (status === 404) return 'The requested information could not be found.';
     if (status >= 400) return 'Your request could not be completed. Please check the information and try again.';
     return 'Something went wrong. Please try again.';
@@ -250,6 +260,94 @@
       document.addEventListener('DOMContentLoaded', replacePage, { once: true });
     }
   }
+  let trackedSessionId = crypto.randomUUID();
+  let trackedSessionStarted = false;
+  let trackedSessionLeaving = false;
+  let trackedSessionHeartbeat = 0;
+  async function sendTrackedSessionEvent(event, keepalive = false) {
+    const deviceToken = localStorage.getItem(tokenKey) || '';
+    if (!deviceToken) return false;
+    const payload = {
+      action: 'device-session', event, sessionId: trackedSessionId,
+      deviceId, deviceToken,
+      displayName: localStorage.getItem('name') || sessionStorage.getItem('dtm_name') || 'Visitor',
+      pagePath: location.pathname || '/'
+    };
+    const response = await fetch('/.netlify/functions/site-admin', {
+      method: 'POST', keepalive,
+      headers: { 'Content-Type': 'application/json', 'x-dtf-device-id': deviceId, 'x-dtf-device-token': deviceToken },
+      body: JSON.stringify(payload)
+    });
+    if ([401, 403].includes(response.status)) {
+      trackedSessionLeaving = true;
+      if (trackedSessionHeartbeat) window.clearInterval(trackedSessionHeartbeat);
+      trackedSessionHeartbeat = 0;
+    }
+    return response.ok;
+  }
+  async function startTrackedPageSession() {
+    if (trackedSessionStarted || trackedSessionLeaving || pageName === 'dev-secret.html') return;
+    try {
+      trackedSessionStarted = await sendTrackedSessionEvent('start');
+      if (!trackedSessionStarted) { window.setTimeout(startTrackedPageSession, 30_000); return; }
+      if (trackedSessionLeaving) {
+        void sendTrackedSessionEvent('leave', true).catch(() => {});
+        return;
+      }
+      if (!trackedSessionHeartbeat) {
+        trackedSessionHeartbeat = window.setInterval(() => {
+          if (!trackedSessionLeaving) void sendTrackedSessionEvent('ping').catch(() => {});
+        }, 30_000);
+      }
+    } catch {
+      window.setTimeout(startTrackedPageSession, 30_000);
+    }
+  }
+  async function registerLoginPageForTracking() {
+    try {
+      const name = localStorage.getItem('name') || sessionStorage.getItem('dtm_name') || 'Visitor';
+      const role = getManagerSessionToken() ? 'umukomite' : 'member';
+      const response = await guardFetch('/.netlify/functions/site-admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'register-device', deviceId, name, role })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (response.ok && result.token && result.blocked !== true) {
+        localStorage.setItem(tokenKey, result.token);
+        void startTrackedPageSession();
+      }
+    } catch { /* Login remains usable when analytics or device registration is unavailable. */ }
+  }
+  function leaveTrackedPageSession() {
+    if (trackedSessionLeaving) return;
+    trackedSessionLeaving = true;
+    if (trackedSessionHeartbeat) window.clearInterval(trackedSessionHeartbeat);
+    trackedSessionHeartbeat = 0;
+    if (!trackedSessionStarted) return;
+    const payload = JSON.stringify({
+      action: 'device-session', event: 'leave', sessionId: trackedSessionId,
+      deviceId, deviceToken: localStorage.getItem(tokenKey) || '',
+      displayName: localStorage.getItem('name') || sessionStorage.getItem('dtm_name') || 'Visitor',
+      pagePath: location.pathname || '/'
+    });
+    const blob = new Blob([payload], { type: 'application/json' });
+    const sent = navigator.sendBeacon?.('/.netlify/functions/site-admin', blob) === true;
+    if (!sent) {
+      void fetch('/.netlify/functions/site-admin', {
+        method: 'POST', keepalive: true,
+        headers: { 'Content-Type': 'application/json' }, body: payload
+      }).catch(() => {});
+    }
+  }
+  window.addEventListener('pagehide', leaveTrackedPageSession);
+  window.addEventListener('pageshow', event => {
+    if (!event.persisted) return;
+    trackedSessionId = crypto.randomUUID();
+    trackedSessionStarted = false;
+    trackedSessionLeaving = false;
+    void startTrackedPageSession();
+  });
   function deniedMessage(state) {
     if (state.paused) return 'The site is temporarily paused by administrators. Please check back later.';
     if (state.blocked) return 'You are blocked from accessing this feature on this site.';
@@ -353,6 +451,7 @@
       writeCache(safeState);
       if (accessLocked && !deniedMessage(state)) { location.reload(); return; }
       applyState(state);
+      void startTrackedPageSession();
     } catch (error) {
       const aborted = error?.name === 'AbortError' || /signal is aborted|aborted without reason/i.test(error?.message || '');
       if (aborted && hasValidCachedAccess()) return;
@@ -404,4 +503,5 @@
   else if (!managerPage && pageName !== 'dev-secret.html' && currentManagerToken) validateManagerSession();
   window.dtfDeviceId = deviceId;
   window.dtfDeviceToken = () => localStorage.getItem(tokenKey) || '';
+  if (pageName === 'login.html') void registerLoginPageForTracking();
 })();

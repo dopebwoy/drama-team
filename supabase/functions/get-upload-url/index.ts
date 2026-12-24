@@ -93,7 +93,26 @@ Deno.serve(async request => {
       return jsonResponse({ watchUrl });
     }
 
-    return jsonResponse({ error: "Action must be upload or watch." }, 400);
+    if (action === "download") {
+      const fileKey = typeof body.fileKey === "string" ? body.fileKey : "";
+      const fileName = typeof body.fileName === "string" ? body.fileName.trim().slice(0, 180) : "video";
+      if (!/^videos\/[0-9a-f-]{36}(?:\.[a-z0-9]{1,10})?$/i.test(fileKey)) {
+        return jsonResponse({ error: "That video key is not valid." }, 400);
+      }
+      const safeName = fileName.replace(/[^\w.\-]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "") || "video";
+      const downloadUrl = await getSignedUrl(
+        s3,
+        new GetObjectCommand({
+          Bucket: bucket,
+          Key: fileKey,
+          ResponseContentDisposition: `attachment; filename="${safeName}"`
+        }),
+        { expiresIn: 4 * 60 * 60 }
+      );
+      return jsonResponse({ downloadUrl });
+    }
+
+    return jsonResponse({ error: "Action must be upload, watch, or download." }, 400);
   } catch (error) {
     console.error("Could not prepare the B2 video URL:", error);
     return jsonResponse({ error: "Could not prepare this video request. Please try again." }, 500);

@@ -249,6 +249,13 @@
                 padding: 24px 18px 20px;
             }
         }
+        html[data-dtf-theme="light"] body {
+            background-image: linear-gradient(rgba(242, 245, 243, .7), rgba(242, 245, 243, .82)), url('./photos/backonlogin.jpg') !important;
+            background-position: center !important;
+            background-size: cover !important;
+            background-repeat: no-repeat !important;
+        }
+
     </style>
 </head>
 
@@ -534,7 +541,12 @@
                 const response = await fetch('/.netlify/functions/manager-login', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ name, password })
+                    body: JSON.stringify({
+                        name,
+                        password,
+                        deviceId: window.dtfDeviceId || '',
+                        deviceToken: window.dtfDeviceToken?.() || ''
+                    })
                 });
                 const result = await response.json();
                 if (!response.ok) throw window.dtfResponseError(result.error || 'Could not sign in as Umukomite.', response);

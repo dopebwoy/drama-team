@@ -158,12 +158,24 @@ window.dataLayer = window.dataLayer || [];
         const modalViewer = document.getElementById("modalViewer");
         const zoomedImage = document.getElementById("zoomedImage");
         const zoomedVideo = document.getElementById("zoomedVideo");
+        const videoUnmuteButton = document.getElementById("videoUnmuteButton");
         const mediaCaption = document.getElementById("mediaCaption");
+        const modalActionRail = document.getElementById("modalActionRail");
         const previousMediaButton = document.getElementById("previousMedia");
         const nextMediaButton = document.getElementById("nextMedia");
         const downloadImageButton = document.getElementById("downloadImage");
         const modalGroupLikeButton = document.getElementById("modalGroupLike");
         const modalGroupLikeCount = document.getElementById("modalGroupLikeCount");
+        const modalGroupCommentsButton = document.getElementById("modalGroupComments");
+        const modalGroupCommentCount = document.getElementById("modalGroupCommentCount");
+        const galleryCommentDrawer = document.getElementById("galleryCommentDrawer");
+        const galleryCommentGroupTitle = document.getElementById("galleryCommentGroupTitle");
+        const galleryCommentList = document.getElementById("galleryCommentList");
+        const galleryCommentForm = document.getElementById("galleryCommentForm");
+        const galleryCommentAuthor = document.getElementById("galleryCommentAuthor");
+        const galleryCommentText = document.getElementById("galleryCommentText");
+        const sendGalleryCommentButton = document.getElementById("sendGalleryComment");
+        const closeGalleryCommentsButton = document.getElementById("closeGalleryComments");
         const closeButton = document.getElementById("close");
         const logoutButton = document.getElementById("logout-button");
         const great = document.getElementById("great");
@@ -181,11 +193,16 @@ window.dataLayer = window.dataLayer || [];
         let currentGroupTitle = "";
         let currentViewerItem = null;
         const groupLikeStates = new Map();
+        const groupCommentCounts = new Map();
         const pendingGroupLikes = new Set();
         const photoAvailabilityCache = new Map();
         const photoChecksInProgress = new Set();
         let currentStoragePath = "";
         let currentFileName = "";
+        let displayedGroupComments = [];
+        let displayedCommentsKey = "";
+        let commentRequestToken = 0;
+        let commentRefreshTimer = null;
 
         function showMessage(message, type = "") {
             if (type === "error" && window.formatFriendlyError) message = window.formatFriendlyError(message);
@@ -257,6 +274,155 @@ window.dataLayer = window.dataLayer || [];
                 console.warn("Could not load gallery group reactions:", error);
             }
         }
+
+        function paintGroupCommentButton(title) {
+            const key = groupLikeKey(title);
+            const count = groupCommentCounts.get(key) || 0;
+            modalGroupCommentsButton.dataset.groupTitle = title || "";
+            modalGroupCommentCount.textContent = String(count);
+            modalGroupCommentsButton.setAttribute("aria-label", `Comments for ${title || "this group"}; ${count} total comments`);
+        }
+
+        async function loadGroupCommentCounts() {
+            try {
+                const response = await fetch(window.getApiUrl("/.netlify/functions/gallery-comment"), {
+                    headers: likeRequestHeaders(),
+                    cache: "no-store"
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) throw window.dtfResponseError?.(result.error || "Could not load gallery comments.", response) || new Error("Could not load gallery comments.");
+                groupCommentCounts.clear();
+                for (const group of result.groups || []) {
+                    const key = groupLikeKey(group.group_title);
+                    if (key) groupCommentCounts.set(key, Math.max(0, Number(group.comment_count) || 0));
+                }
+                if (currentGroupTitle) paintGroupCommentButton(currentGroupTitle);
+            } catch (error) {
+                console.warn("Could not load gallery group comment counts:", error);
+            }
+        }
+
+        function showGalleryCommentState(message) {
+            const empty = document.createElement("p");
+            empty.className = "gallery-comment-empty";
+            empty.textContent = message;
+            galleryCommentList.replaceChildren(empty);
+        }
+
+        function renderGalleryComments(comments) {
+            galleryCommentList.replaceChildren();
+            if (!comments.length) {
+                showGalleryCommentState("No comments yet. Be the first to share a thought.");
+                return;
+            }
+            for (const comment of comments) {
+                const article = document.createElement("article");
+                article.className = "gallery-comment-item";
+                const heading = document.createElement("div");
+                const author = document.createElement("strong");
+                author.textContent = comment.author_name || "Member";
+                heading.append(author);
+                if (comment.created_at) {
+                    const time = document.createElement("time");
+                    const date = new Date(comment.created_at);
+                    if (!Number.isNaN(date.valueOf())) {
+                        time.dateTime = date.toISOString();
+                        time.textContent = date.toLocaleString();
+                        heading.append(time);
+                    }
+                }
+                const text = document.createElement("p");
+                text.textContent = comment.comment_text || "";
+                article.append(heading, text);
+                galleryCommentList.append(article);
+            }
+            galleryCommentList.scrollTop = galleryCommentList.scrollHeight;
+        }
+
+        async function loadCommentsForCurrentGroup(showLoading = false) {
+            const title = currentGroupTitle;
+            const key = groupLikeKey(title);
+            if (!title || !key) return;
+            const requestToken = ++commentRequestToken;
+            if (showLoading) showGalleryCommentState("Loading group comments…");
+            galleryCommentGroupTitle.textContent = title;
+            try {
+                const query = new URLSearchParams({ groupTitle: title });
+                const response = await fetch(window.getApiUrl(`/.netlify/functions/gallery-comment?${query}`), {
+                    headers: likeRequestHeaders(),
+                    cache: "no-store"
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) throw window.dtfResponseError?.(result.error || "Could not load group comments.", response) || new Error("Could not load group comments.");
+                if (requestToken !== commentRequestToken || groupLikeKey(currentGroupTitle) !== key) return;
+                displayedCommentsKey = key;
+                displayedGroupComments = Array.isArray(result.comments) ? result.comments : [];
+                groupCommentCounts.set(key, Math.max(0, Number(result.comment_count) || 0));
+                paintGroupCommentButton(title);
+                if (!galleryCommentDrawer.hidden) renderGalleryComments(displayedGroupComments);
+            } catch (error) {
+                if (requestToken === commentRequestToken && !galleryCommentDrawer.hidden) {
+                    showGalleryCommentState("Comments could not be loaded. Please try again.");
+                }
+                console.warn("Could not load gallery group comments:", error);
+            }
+        }
+
+        function openGalleryComments() {
+            if (!currentGroupTitle) return;
+            galleryCommentDrawer.hidden = false;
+            modalGroupCommentsButton.setAttribute("aria-expanded", "true");
+            void loadCommentsForCurrentGroup(true);
+            if (commentRefreshTimer) window.clearInterval(commentRefreshTimer);
+            commentRefreshTimer = window.setInterval(() => {
+                if (!galleryCommentDrawer.hidden && !document.hidden) void loadCommentsForCurrentGroup(false);
+            }, 15000);
+        }
+
+        function closeGalleryComments() {
+            commentRequestToken++;
+            galleryCommentDrawer.hidden = true;
+            modalGroupCommentsButton.setAttribute("aria-expanded", "false");
+            if (commentRefreshTimer) window.clearInterval(commentRefreshTimer);
+            commentRefreshTimer = null;
+        }
+
+        galleryCommentForm.addEventListener("submit", async event => {
+            event.preventDefault();
+            const title = currentGroupTitle;
+            const commentText = galleryCommentText.value.trim();
+            if (!title || !commentText || sendGalleryCommentButton.disabled) return;
+            sendGalleryCommentButton.disabled = true;
+            try {
+                const response = await fetch(window.getApiUrl("/.netlify/functions/gallery-comment"), {
+                    method: "POST",
+                    headers: likeRequestHeaders(),
+                    body: JSON.stringify({
+                        groupTitle: title,
+                        authorName: galleryCommentAuthor.value.trim(),
+                        commentText
+                    })
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) throw window.dtfResponseError?.(result.error || "Could not send this comment.", response) || new Error("Could not send this comment.");
+                const key = groupLikeKey(title);
+                const count = Number.isFinite(Number(result.comment_count))
+                    ? Math.max(0, Number(result.comment_count))
+                    : (groupCommentCounts.get(key) || 0) + 1;
+                groupCommentCounts.set(key, count);
+                paintGroupCommentButton(title);
+                if (displayedCommentsKey === key && result.comment) {
+                    displayedGroupComments = [...displayedGroupComments, result.comment];
+                    renderGalleryComments(displayedGroupComments);
+                }
+                galleryCommentText.value = "";
+                void loadCommentsForCurrentGroup(false);
+            } catch (error) {
+                showMessage(window.formatFriendlyError?.(error) || "Could not send this comment. Please try again.", "error");
+            } finally {
+                sendGalleryCommentButton.disabled = false;
+            }
+        });
 
         async function toggleGroupLike(title) {
             const key = groupLikeKey(title);
@@ -2182,6 +2348,13 @@ window.dataLayer = window.dataLayer || [];
             });
         }
 
+        function syncModalActionRailOrder(isReelsViewer) {
+            const buttons = isReelsViewer
+                ? [downloadImageButton, modalGroupLikeButton]
+                : [modalGroupLikeButton, downloadImageButton];
+            buttons.forEach(button => modalActionRail.append(button));
+        }
+
         function openMediaViewer(mediaType, item) {
             viewerMediaType = mediaType;
             if (mediaType === "videos") {
@@ -2192,7 +2365,9 @@ window.dataLayer = window.dataLayer || [];
                 ? candidate.id === item.id
                 : candidate.storage_path === item.storage_path);
             if (viewerMediaIndex < 0) return;
-            imageModal.classList.toggle("is-reels-viewer", window.matchMedia("(max-width: 768px)").matches);
+            const isReelsViewer = window.matchMedia("(max-width: 768px)").matches;
+            imageModal.classList.toggle("is-reels-viewer", isReelsViewer);
+            syncModalActionRailOrder(isReelsViewer);
             imageModal.classList.remove("hidden");
             document.body.style.overflow = "hidden";
             showCurrentMedia();

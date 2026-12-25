@@ -119,19 +119,41 @@
         <button type="button" class="modal-nav" id="previousMedia" aria-label="Previous media">&#10094;</button>
         <div id="modalViewer">
             <img id="zoomedImage" alt="Selected image preview" loading="lazy" decoding="async">
-            <video id="zoomedVideo" controls playsinline hidden></video>
+            <video id="zoomedVideo" controls autoplay playsinline hidden></video>
+            <button type="button" id="videoUnmuteButton" class="video-unmute-button" aria-label="Unmute video" hidden>🔊 Tap to unmute</button>
             <p id="mediaCaption"></p>
         </div>
         <button type="button" class="modal-nav" id="nextMedia" aria-label="Next media">&#10095;</button>
         <div class="modal-action-rail" id="modalActionRail" aria-label="Media actions">
+            <button type="button" id="downloadImage" class="media-download-button" title="Download this media" aria-label="Download this media">
+                <span class="download-icon" aria-hidden="true">📥</span><span class="download-label">Download</span>
+            </button>
             <button type="button" class="gallery-like-button modal-group-like" id="modalGroupLike" aria-label="Like this gallery group" aria-pressed="false">
                 <span class="gallery-like-heart" aria-hidden="true">&#9825;</span>
                 <span class="gallery-like-count" id="modalGroupLikeCount">0</span>
             </button>
-            <button type="button" id="downloadImage" class="media-download-button" title="Download this media" aria-label="Download this media">
-                <span aria-hidden="true">&#8595;</span><span class="download-label">Download</span>
+            <button type="button" class="gallery-comment-button" id="modalGroupComments" aria-label="View group comments" aria-expanded="false" aria-controls="galleryCommentDrawer">
+                <span aria-hidden="true">💬</span>
+                <span class="gallery-comment-count" id="modalGroupCommentCount">0</span>
             </button>
         </div>
+        <section id="galleryCommentDrawer" class="gallery-comment-drawer" aria-labelledby="galleryCommentHeading" hidden>
+            <header class="gallery-comment-heading">
+                <div>
+                    <h2 id="galleryCommentHeading">Group comments</h2>
+                    <p id="galleryCommentGroupTitle"></p>
+                </div>
+                <button type="button" id="closeGalleryComments" aria-label="Close group comments">&times;</button>
+            </header>
+            <div id="galleryCommentList" class="gallery-comment-list" role="log" aria-live="polite" aria-relevant="additions text"></div>
+            <form id="galleryCommentForm" class="gallery-comment-form">
+                <label class="sr-only" for="galleryCommentAuthor">Name (optional)</label>
+                <input id="galleryCommentAuthor" name="authorName" maxlength="80" autocomplete="nickname" placeholder="Name (optional)">
+                <label class="sr-only" for="galleryCommentText">Comment</label>
+                <textarea id="galleryCommentText" name="commentText" maxlength="1000" rows="2" placeholder="Write a comment..." required></textarea>
+                <button id="sendGalleryComment" type="submit">Send</button>
+            </form>
+        </section>
     </div>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>

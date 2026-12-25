@@ -44,6 +44,24 @@ test('store page loads its cacheable stylesheet and deferred page script', async
   assert.equal(result.status, 0, `store.js did not parse: ${result.stderr}`);
 });
 
+test('mobile Reels action rail stacks icon-only download above gallery likes', async () => {
+  const [html, css, source] = await Promise.all([
+    readFile(path.join(projectRoot, 'store.html'), 'utf8'),
+    readFile(path.join(projectRoot, 'store.css'), 'utf8'),
+    readFile(path.join(projectRoot, 'store.js'), 'utf8')
+  ]);
+  const rail = html.match(/<div class="modal-action-rail" id="modalActionRail"[\s\S]*?<\/div>/)?.[0] || '';
+  assert.ok(rail.indexOf('id="downloadImage"') < rail.indexOf('id="modalGroupLike"'));
+  assert.match(rail, /class="download-icon" aria-hidden="true">📥<\/span>/u);
+  assert.match(rail, /class="download-label">Download<\/span>/);
+  assert.match(css, /\.modal\.is-reels-viewer \.modal-action-rail\s*\{[\s\S]*?flex-direction:\s*column/);
+  assert.match(css, /\.modal\.is-reels-viewer \.media-download-button\s*\{\s*order:\s*0/);
+  assert.match(css, /\.modal\.is-reels-viewer \.modal-group-like\s*\{\s*order:\s*1/);
+  assert.match(css, /\.modal\.is-reels-viewer \.download-label\s*\{\s*display:\s*none/);
+  assert.match(source, /function syncModalActionRailOrder\(isReelsViewer\)/);
+  assert.match(source, /\[downloadImageButton, modalGroupLikeButton\]/);
+});
+
 test('store file-input upload dependencies are defined and deferred scripts load them in order', async () => {
   const [html, source] = await Promise.all([
     readFile(path.join(projectRoot, 'store.html'), 'utf8'),

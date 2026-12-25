@@ -177,6 +177,7 @@ const functionRoutes = new Set([
   'app-download',
   'contact-submit',
   'contact-messages',
+  'gallery-comment',
   'gallery-group-rename',
   'gallery-like',
   'gallery-media-delete',

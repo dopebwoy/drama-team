@@ -146,6 +146,10 @@
   const protectedLocationPages = new Set(['store.html', 'login.html', 'contributions.html', 'meeting.html', 'umukomite.html', 'manager.html']);
   const locationCacheKey = 'dtf_precise_location';
   const locationCacheLifetimeMs = 30 * 60 * 1000;
+  const locationDeniedInstructions = 'Tap the lock or info icon in your browser address bar, set Location to Allow, then click Retry Location again.';
+  let permissionStatus;
+  let locationHelperText;
+  let locationUnlockInProgress = false;
   function getManagerSessionToken() {
     const persistentToken = localStorage.getItem(managerSessionKey);
     if (persistentToken) return persistentToken;
@@ -266,9 +270,40 @@
       }, { enableHighAccuracy: false, timeout: 20000, maximumAge: 1800000 });
     });
   }
+  async function listenForLocationPermissionChanges() {
+    try {
+      permissionStatus = await navigator.permissions?.query({ name: 'geolocation' });
+      if (!permissionStatus) return;
+      permissionStatus.onchange = () => {
+        if (permissionStatus.state !== 'denied') void attemptLocationUnlock();
+      };
+    } catch {
+      permissionStatus = undefined;
+    }
+  }
+  async function attemptLocationUnlock() {
+    if (locationUnlockInProgress) return;
+    locationUnlockInProgress = true;
+    try {
+      await requestPreciseLocation();
+      await initializePageAccess();
+    } catch (error) {
+      const message = permissionStatus?.state === 'denied' ? locationDeniedInstructions : error?.message;
+      showLocationPermissionWaiting(message, true);
+    } finally {
+      locationUnlockInProgress = false;
+    }
+  }
+  async function retryLocation() {
+    if (permissionStatus?.state === 'denied' && locationHelperText) {
+      locationHelperText.textContent = locationDeniedInstructions;
+    }
+    await attemptLocationUnlock();
+  }
   async function ensureProtectedLocation() {
     if (!protectedLocationPages.has(pageName)) return true;
     if (readPreciseLocation()) return true;
+    void listenForLocationPermissionChanges();
     showLocationPermissionWaiting();
     try { await requestPreciseLocation(); return true; }
     catch (error) {
@@ -331,9 +366,10 @@
         const retry = document.createElement('button');
         retry.type = 'button';
         retry.textContent = 'Retry Location';
-        retry.onclick = () => location.reload();
+        retry.onclick = retryLocation;
         card.append(retry);
       }
+      locationHelperText = card.querySelector('p');
       const credit = document.createElement('small'); credit.append(document.createTextNode('Reverse lookup by '));
       const link = document.createElement('a'); link.href = 'https://www.openstreetmap.org/copyright'; link.target = '_blank'; link.rel = 'noopener'; link.textContent = '© OpenStreetMap contributors'; credit.append(link);
       card.append(credit); verifyingScreen.replaceChildren(card);

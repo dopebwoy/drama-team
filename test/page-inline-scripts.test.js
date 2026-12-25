@@ -256,7 +256,13 @@ test('guard location errors stay on the protected page with retry', async () => 
   assert.match(guard, /enableHighAccuracy: false, timeout: 20000, maximumAge: 1800000/);
   assert.match(guard, /catch \(error\) \{\s*showLocationPermissionWaiting\(error\?\.message, true\);\s*return false;\s*\}/);
   assert.match(guard, /retry\.textContent = 'Retry Location'/);
-  assert.match(guard, /retry\.onclick = \(\) => location\.reload\(\)/);
+  assert.match(guard, /retry\.onclick = retryLocation/);
+  assert.match(guard, /navigator\.permissions\?\.query\(\{ name: 'geolocation' \}\)/);
+  assert.match(guard, /permissionStatus\.onchange = \(\) =>/);
+  assert.match(guard, /permissionStatus\.state !== 'denied'/);
+  assert.match(guard, /permissionStatus\?\.state === 'denied'/);
+  assert.match(guard, /Tap the lock or info icon in your browser address bar, set Location to Allow, then click Retry Location again\./);
+  assert.match(guard, /await attemptLocationUnlock\(\)/);
   assert.doesNotMatch(guard, /redirectForLocationPermission|location\.replace\('\/index\.html'\)/);
 });
 

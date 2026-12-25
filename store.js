@@ -204,7 +204,7 @@ window.dataLayer = window.dataLayer || [];
         let currentFileName = "";
         let displayedGroupComments = [];
         let displayedCommentsKey = "";
-        let replyingToCommentId = null;
+        let replyParentId = null;
         let editingCommentId = null;
         let editingCommentDraft = "";
         let commentRequestToken = 0;
@@ -259,9 +259,16 @@ window.dataLayer = window.dataLayer || [];
         }
 
         function likeRequestHeaders() {
-            const deviceId = window.dtfDeviceId || localStorage.getItem("dtf_device_id") || "";
-            const deviceToken = window.dtfDeviceToken?.() || localStorage.getItem("dtf_device_token") || "";
-            return { Accept: "application/json", "Content-Type": "application/json", "x-dtf-device-id": deviceId, "x-dtf-device-token": deviceToken };
+            const deviceId = String(window.dtfDeviceId || localStorage.getItem("dtf_device_id") || "").trim();
+            const deviceToken = String(window.dtfDeviceToken?.() || localStorage.getItem("dtf_device_token") || "").trim();
+            return {
+                Accept: "application/json",
+                "Content-Type": "application/json",
+                "X-Device-Id": deviceId,
+                "X-Device-Token": deviceToken,
+                "x-dtf-device-id": deviceId,
+                "x-dtf-device-token": deviceToken
+            };
         }
 
         async function loadGroupLikes() {
@@ -315,6 +322,10 @@ window.dataLayer = window.dataLayer || [];
             galleryCommentList.replaceChildren(empty);
         }
 
+        function normalizedCommentId(value) {
+            return String(value || "").trim().toLowerCase();
+        }
+
         function renderGalleryComments(comments) {
             galleryCommentList.replaceChildren();
             if (!comments.length) {
@@ -323,12 +334,14 @@ window.dataLayer = window.dataLayer || [];
             }
 
             const commentsByParent = new Map();
-            const commentIds = new Set(comments.map(comment => comment.id));
+            const commentsById = new Map(comments.map(comment => [normalizedCommentId(comment.id), comment]));
+            const renderedCommentIds = new Set();
             for (const comment of comments) {
-                if (!comment.parent_id || !commentIds.has(comment.parent_id)) continue;
-                const replies = commentsByParent.get(comment.parent_id) || [];
+                const parentId = normalizedCommentId(comment.parent_id);
+                if (!parentId || !commentsById.has(parentId)) continue;
+                const replies = commentsByParent.get(parentId) || [];
                 replies.push(comment);
-                commentsByParent.set(comment.parent_id, replies);
+                commentsByParent.set(parentId, replies);
             }
 
             function makeAction(label, action, commentId) {
@@ -341,6 +354,9 @@ window.dataLayer = window.dataLayer || [];
             }
 
             function makeComment(comment) {
+                const normalizedId = normalizedCommentId(comment.id);
+                if (renderedCommentIds.has(normalizedId)) return null;
+                renderedCommentIds.add(normalizedId);
                 const article = document.createElement("article");
                 article.className = "gallery-comment-item";
                 article.dataset.commentId = comment.id;
@@ -396,33 +412,45 @@ window.dataLayer = window.dataLayer || [];
                     article.append(actions);
                 }
 
-                const replies = commentsByParent.get(comment.id) || [];
+                const replies = commentsByParent.get(normalizedCommentId(comment.id)) || [];
                 if (replies.length) {
                     const replyList = document.createElement("div");
                     replyList.className = "gallery-comment-replies";
-                    for (const reply of replies) replyList.append(makeComment(reply));
+                    for (const reply of replies) {
+                        const replyNode = makeComment(reply);
+                        if (replyNode) replyList.append(replyNode);
+                    }
                     article.append(replyList);
                 }
                 return article;
             }
 
             for (const comment of comments) {
-                if (comment.parent_id && commentIds.has(comment.parent_id)) continue;
-                galleryCommentList.append(makeComment(comment));
+                const parentId = normalizedCommentId(comment.parent_id);
+                if (parentId && commentsById.has(parentId)) continue;
+                const commentNode = makeComment(comment);
+                if (commentNode) galleryCommentList.append(commentNode);
+            }
+            for (const comment of comments) {
+                const commentNode = makeComment(comment);
+                if (commentNode) galleryCommentList.append(commentNode);
             }
             galleryCommentList.scrollTop = galleryCommentList.scrollHeight;
         }
 
         function setGalleryCommentReply(comment) {
-            replyingToCommentId = comment.id;
-            galleryCommentReplyAuthor.textContent = comment.author_name || "Member";
+            const parentId = normalizedCommentId(comment.parent_id);
+            const rootComment = parentId ? displayedGroupComments.find(item => normalizedCommentId(item.id) === parentId) : comment;
+            const replyTarget = rootComment || comment;
+            replyParentId = replyTarget.id;
+            galleryCommentReplyAuthor.textContent = replyTarget.author_name || "Member";
             galleryCommentReplyBanner.hidden = false;
-            galleryCommentText.placeholder = `Reply to ${comment.author_name || "Member"}...`;
+            galleryCommentText.placeholder = `Reply to ${replyTarget.author_name || "Member"}...`;
             galleryCommentText.focus({ preventScroll: true });
         }
 
         function cancelGalleryCommentReply() {
-            replyingToCommentId = null;
+            replyParentId = null;
             galleryCommentReplyAuthor.textContent = "";
             galleryCommentReplyBanner.hidden = true;
             galleryCommentText.placeholder = "Write a comment...";
@@ -461,7 +489,7 @@ window.dataLayer = window.dataLayer || [];
                     editingCommentId = null;
                     editingCommentDraft = "";
                 }
-                if (replyingToCommentId && !displayedGroupComments.some(comment => comment.id === replyingToCommentId)) {
+                if (replyParentId && !displayedGroupComments.some(comment => normalizedCommentId(comment.id) === normalizedCommentId(replyParentId))) {
                     cancelGalleryCommentReply();
                 }
                 groupCommentCounts.set(key, Math.max(0, Number(result.comment_count) || 0));
@@ -498,7 +526,7 @@ window.dataLayer = window.dataLayer || [];
             event.preventDefault();
             const title = currentGroupTitle;
             const commentText = galleryCommentText.value.trim();
-            const parentId = replyingToCommentId;
+            const parentId = replyParentId;
             if (!title || !commentText || sendGalleryCommentButton.disabled) return;
             sendGalleryCommentButton.disabled = true;
             try {
@@ -525,7 +553,7 @@ window.dataLayer = window.dataLayer || [];
                     displayedGroupComments = [...displayedGroupComments, result.comment];
                     renderGalleryComments(displayedGroupComments);
                 }
-                if (isStillCurrentGroup && replyingToCommentId === parentId) cancelGalleryCommentReply();
+                if (isStillCurrentGroup && normalizedCommentId(replyParentId) === normalizedCommentId(parentId)) cancelGalleryCommentReply();
                 if (isStillCurrentGroup && galleryCommentText.value.trim() === commentText) galleryCommentText.value = "";
                 void loadCommentsForCurrentGroup(false);
             } catch (error) {
@@ -603,7 +631,7 @@ window.dataLayer = window.dataLayer || [];
                     const result = await mutateGalleryComment("DELETE", commentId);
                     editingCommentId = null;
                     editingCommentDraft = "";
-                    if (replyingToCommentId === commentId) cancelGalleryCommentReply();
+                    if (normalizedCommentId(replyParentId) === normalizedCommentId(commentId)) cancelGalleryCommentReply();
                     if (result.comment_count !== null && result.comment_count !== undefined) {
                         groupCommentCounts.set(deletedGroupKey, Number(result.comment_count) || 0);
                         if (groupLikeKey(currentGroupTitle) === deletedGroupKey) paintGroupCommentButton(deletedGroupTitle);

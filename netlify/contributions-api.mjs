@@ -156,9 +156,10 @@ export async function enforceRequest(request) {
   let paused;
   try { paused = await sitePaused(cfg); } catch { return { error: json({ error: 'Site status is unavailable; requests are paused until it can be checked.' }, 503) }; }
   if (paused) return { error: json({ error: 'Website temporarily paused.' }, 503) };
-  const deviceId = request.headers.get('x-dtf-device-id');
+  const deviceId = request.headers.get('x-dtf-device-id') || request.headers.get('x-device-id');
   if (!deviceId) return { cfg };
-  if (!/^[0-9a-f-]{36}$/i.test(deviceId) || !verifyDeviceToken(deviceId, request.headers.get('x-dtf-device-token'))) {
+  const deviceToken = request.headers.get('x-dtf-device-token') || request.headers.get('x-device-token');
+  if (!/^[0-9a-f-]{36}$/i.test(deviceId) || !verifyDeviceToken(deviceId, deviceToken)) {
     return { error: json({ error: 'A valid registered device is required.' }, 401) };
   }
   const rows = await db(cfg, 'device_registry', `select=is_blocked,is_banned_from_meet&device_id=eq.${deviceId}&limit=1`);

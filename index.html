@@ -630,19 +630,24 @@
             .latest-arrow { transition: none; }
         }
         html[data-dtf-theme="light"] body {
-            background-image: linear-gradient(rgba(242, 245, 243, .66), rgba(242, 245, 243, .8)), url('./photos/imageonindex.png') !important;
+            background-color: #dfe8e2 !important;
+            background-image: linear-gradient(rgba(223, 232, 226, .84), rgba(223, 232, 226, .92)), url('./photos/imageonindex.png') !important;
             background-position: center !important;
             background-size: cover !important;
             background-repeat: no-repeat !important;
         }
 
-        html[data-dtf-theme="light"] a.latest-card:not(.btn):not(.button):not([role="button"]),
-        html[data-dtf-theme="light"] .latest-card :is(span, strong, small) {
-            color: #fff !important;
+        html[data-dtf-theme="light"] .latest-card-copy {
+            padding: 10px 12px;
+            border: 1px solid #b8c9be;
+            border-radius: 12px;
+            background: #e4ede7 !important;
+            box-shadow: 0 4px 16px rgba(15, 23, 42, .2);
         }
-        html[data-dtf-theme="light"] .latest-card .latest-card-date { color: #e2e8f0 !important; }
+        html[data-dtf-theme="light"] .latest-card .latest-card-title { color: #0f172a !important; text-shadow: none !important; }
+        html[data-dtf-theme="light"] .latest-card .latest-card-date { color: #334155 !important; text-shadow: none !important; }
         html[data-dtf-theme="light"] .latest-card::after {
-            background: linear-gradient(180deg, rgba(7, 11, 15, .38) 0%, rgba(7, 11, 15, .06) 30%, rgba(7, 11, 15, .86) 100%);
+            background: none;
         }
 
     </style>

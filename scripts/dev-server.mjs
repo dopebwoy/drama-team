@@ -220,6 +220,7 @@ const galleryCommentCorsMethods = 'GET, POST, PATCH, PUT, DELETE, OPTIONS';
 const functionCorsHeaderNames = [
   'Content-Type',
   'Authorization',
+  'X-Device-ID',
   'X-Device-Token',
   'X-Manager-Session',
   'X-Dev-Token',

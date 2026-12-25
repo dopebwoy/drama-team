@@ -448,7 +448,7 @@
       text-align: center;
       line-height: 1.2;
       overflow-wrap: anywhere;
-      white-space: normal
+      white-space: nowrap
     }
 
     .reaction-picker button:focus-visible,
@@ -1327,13 +1327,46 @@
       background-image: linear-gradient(0deg, rgba(10, 15, 13, .92), rgba(10, 15, 13, .64) 68%, rgba(10, 15, 13, .4)) !important;
     }
 
+    html[data-dtf-theme="light"] .room.is-live .featured-video-stage {
+      border-color: #303943 !important;
+      background: #080b0e !important;
+      color: #f8fafc !important;
+      box-shadow: none !important;
+    }
+
+    html[data-dtf-theme="light"] .room.is-live .stage-hud-nav {
+      border-color: transparent !important;
+      background: transparent !important;
+      box-shadow: none !important;
+    }
+
+    html[data-dtf-theme="light"] .room.is-live .stage-hud-tabs {
+      border-color: #ffffff36 !important;
+      background: rgba(7, 17, 13, .78) !important;
+    }
+
+    html[data-dtf-theme="light"] .shell:has(.room.is-live) > header {
+      background: linear-gradient(#050908d9, #05090800) !important;
+    }
+
+    html[data-dtf-theme="light"] #backHomeButton {
+      border: 1px solid #15803d !important;
+      border-radius: 999px !important;
+      background: #15803d !important;
+      color: #ffffff !important;
+    }
+
+    html[data-dtf-theme="light"] .shell:has(.room.is-live) > header :is(strong, a) {
+      color: #ffffff !important;
+    }
+
     html[data-dtf-theme="light"] .room.is-live .hud-panel {
       background: transparent !important;
     }
 
     html[data-dtf-theme="light"] .room:not(.is-live) {
-      border-color: #d6e0da !important;
-      background: #f9fbfa !important;
+      border-color: #c2d1c7 !important;
+      background: #eef3ef !important;
     }
 
     html[data-dtf-theme="light"] .room:not(.is-live) .empty {
@@ -1432,14 +1465,13 @@
 
     @media(max-width:768px) {
       html[data-dtf-theme="light"] .shell:has(.room.is-live) > header { background: linear-gradient(#050908d9, #05090800) !important }
-      html[data-dtf-theme="light"] .shell:has(.room.is-live) > header :is(strong, a) { color: #fff !important }
     }
   </style>
 </head>
 
 <body>
   <main class="shell">
-    <header><strong>Drama Team Family</strong><a href="index.html">🏠 Back home</a></header>
+    <header><strong>Drama Team Family</strong><a href="index.html" id="backHomeButton">🏠 Back home</a></header>
     <section class="panel" aria-labelledby="title">
       <div id="meetingJoinPanel">
         <div class="eyebrow">Drama Team Family Meeting</div>

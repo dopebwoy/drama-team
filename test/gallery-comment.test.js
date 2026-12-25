@@ -64,7 +64,7 @@ test('gallery-comment GET verifies device and returns comments with the shared g
       return Response.json([{
         id: 'd31a2d96-351d-4d08-9f0e-938bcf90c1ad',
         group_title: 'summer gathering',
-        device_id: deviceId,
+        device_id: ` ${deviceId.toUpperCase()} `,
         author_name: 'Amina',
         comment_text: 'Beautiful day!',
         created_at: '2026-01-01T10:00:00.000Z',

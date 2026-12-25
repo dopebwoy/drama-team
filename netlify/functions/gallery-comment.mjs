@@ -11,7 +11,10 @@ function normalizeGroupTitle(value) {
 
 function presentComment(row, currentDeviceId) {
   const { device_id: ownerDeviceId, ...comment } = row;
-  return { ...comment, is_owner: String(ownerDeviceId || '').toLowerCase() === currentDeviceId };
+  return {
+    ...comment,
+    is_owner: String(ownerDeviceId || '').trim().toLowerCase() === String(currentDeviceId || '').trim().toLowerCase()
+  };
 }
 
 async function groupCommentSummary(cfg, groupTitle) {

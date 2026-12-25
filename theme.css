@@ -26,12 +26,23 @@ html[data-dtf-theme="dark"] {
 
 html[data-dtf-theme="light"] {
   color-scheme: light;
-  --dtf-bg: #f2f5f3;
-  --dtf-surface: #f9fbfa;
-  --dtf-surface-raised: #ffffff;
-  --dtf-border: #d6e0da;
+  --dtf-bg: #dfe8e2;
+  --dtf-surface: #eef3ef;
+  --dtf-surface-secondary: #e4ede7;
+  --dtf-surface-raised: #f3f7f4;
+  --dtf-border: #c2d1c7;
+  --dtf-border-secondary: #b8c9be;
   --dtf-text: #0f172a;
   --dtf-muted: #334155;
+  --bg: #dfe8e2 !important;
+  --surface: #eef3ef !important;
+  --surface-2: #e4ede7 !important;
+  --surface-3: #e4ede7 !important;
+  --panel: #eef3ef !important;
+  --panel-strong: #e4ede7 !important;
+  --card-bg: #eef3ef !important;
+  --line: #c2d1c7 !important;
+  --border: #c2d1c7 !important;
   --green-accent: #15803d !important;
   --green-soft: #166534 !important;
   --accent: #15803d !important;
@@ -54,6 +65,17 @@ html[data-dtf-theme="light"] :is(nav, header, footer, main, section, article, as
   border-color: var(--dtf-border) !important;
   color: var(--dtf-text) !important;
   box-shadow: 0 1px 3px rgb(23 36 27 / 10%) !important;
+}
+
+html[data-dtf-theme="light"] :is(.panel, .card, .hero-box, .confirm-box, .info, [class*="-card"], [class*="Card"], [class*="-panel"], [class*="Panel"], table, .stat) {
+  border-width: 1px !important;
+  border-style: solid !important;
+}
+
+html[data-dtf-theme="light"] :is(.row, .stat, .toolbar, .message-card, .archive-card, .analytics-summary article, .table-wrap, .analytics-table-wrap, .contribution-ledger-wrap, .contribution-financial-summary, .scheduled-meeting-card, .latest-card-copy) {
+  background: var(--dtf-surface-secondary) !important;
+  border-color: var(--dtf-border-secondary) !important;
+  color: var(--dtf-text) !important;
 }
 
 html[data-dtf-theme="light"] #event,
@@ -96,8 +118,8 @@ html[data-dtf-theme="light"] a:not(.btn):not(.button):not([role="button"]):not(.
 }
 
 html[data-dtf-theme="light"] :is(input, select, textarea) {
-  border-color: #aebdb4 !important;
-  background: #f9fbfa !important;
+  border-color: var(--dtf-border-secondary) !important;
+  background: var(--dtf-surface-raised) !important;
   color: #0f172a !important;
   color-scheme: light;
 }
@@ -108,14 +130,14 @@ html[data-dtf-theme="light"] :is(input, select, textarea)::placeholder {
 }
 
 html[data-dtf-theme="light"] :is(button, .button, [role="button"]) {
-  border-color: #aebdb4 !important;
-  background-color: #e8efea !important;
+  border-color: var(--dtf-border-secondary) !important;
+  background-color: var(--dtf-surface-secondary) !important;
   color: #0f172a !important;
   box-shadow: 0 1px 2px rgb(23 36 27 / 10%) !important;
 }
 
 html[data-dtf-theme="light"] :is(button, .button, [role="button"]):hover {
-  background-color: #dfe8e2 !important;
+  background-color: #d7e3da !important;
 }
 
 html[data-dtf-theme="light"] :is(button[type="submit"], input[type="submit"], button[aria-selected="true"], [role="tab"][aria-selected="true"], .active, .btn:not(.btn-secondary), .btn-primary, .button, .primary-button, .primary, .dtm-install-action:not(.dtm-install-action-secondary), .meeting-live-join, .ongoing-event-button, .input-button:not(.secondary), #dtfThemeToggle) {
@@ -129,14 +151,14 @@ html[data-dtf-theme="light"] :is(button[type="submit"], input[type="submit"], bu
 }
 
 html[data-dtf-theme="light"] :is(.btn-secondary, .secondary-button, .secondary) {
-  border-color: #aebdb4 !important;
-  background: #e8efea !important;
+  border-color: var(--dtf-border-secondary) !important;
+  background: var(--dtf-surface-secondary) !important;
   color: #0f172a !important;
 }
 
 html[data-dtf-theme="light"] .dtm-install-action-secondary {
-  border-color: #aebdb4 !important;
-  background: #e8efea !important;
+  border-color: var(--dtf-border-secondary) !important;
+  background: var(--dtf-surface-secondary) !important;
   color: #0f172a !important;
 }
 
@@ -147,9 +169,21 @@ html[data-dtf-theme="light"] :is(.action-button:not(.secondary), .btn-action:not
 }
 
 html[data-dtf-theme="light"] :is(.action-button.secondary, .btn-action.secondary, .whatsapp-link) {
-  border-color: #aebdb4 !important;
-  background: #e8efea !important;
+  border-color: var(--dtf-border-secondary) !important;
+  background: var(--dtf-surface-secondary) !important;
   color: #15803d !important;
+}
+
+html[data-dtf-theme="light"] :is(.danger-button, .danger, .btn-danger, #logoutButton, #logout-button) {
+  border-color: #991b1b !important;
+  background: #b91c1c !important;
+  color: #ffffff !important;
+}
+
+html[data-dtf-theme="light"] :is(.danger-button, .danger, .btn-danger, #logoutButton, #logout-button):hover {
+  border-color: #7f1d1d !important;
+  background: #991b1b !important;
+  color: #ffffff !important;
 }
 
 html[data-dtf-theme="light"] :is(.brand, .eyebrow, .highlight, .analytics-value, .meeting-attendance-role) {
@@ -203,14 +237,14 @@ html[data-dtf-theme="light"] .offline-badge {
 }
 
 html[data-dtf-theme="light"] :is(.meeting-attendance-row, .moderation-row, .contribution-admin, .contribution-financial-summary) {
-  border-color: #d6e0da !important;
-  background: #f9fbfa !important;
+  border-color: var(--dtf-border-secondary) !important;
+  background: var(--dtf-surface-secondary) !important;
   color: #0f172a !important;
 }
 
 html[data-dtf-theme="light"] :is(.contribution-avatar, .treasurer-avatar, .ongoing-avatar) {
   border-color: #15803d !important;
-  background: #e8efea !important;
+  background: var(--dtf-surface-secondary) !important;
   color: #0f172a !important;
 }
 
@@ -221,13 +255,13 @@ html[data-dtf-theme="light"] .umukomite-service-notice {
 }
 
 html[data-dtf-theme="light"] :is(th, tfoot) {
-  border-color: #d6e0da !important;
-  background: #edf2ef !important;
+  border-color: var(--dtf-border-secondary) !important;
+  background: var(--dtf-surface-secondary) !important;
   color: #15803d !important;
 }
 
 html[data-dtf-theme="light"] select option {
-  background: #f9fbfa !important;
+  background: var(--dtf-surface-raised) !important;
   color: #0f172a !important;
 }
 
@@ -236,8 +270,8 @@ html[data-dtf-theme="light"] .modal:not(.is-reels-viewer) {
 }
 
 html[data-dtf-theme="light"] .confirm-box {
-  border-color: #d6e0da !important;
-  background: #f9fbfa !important;
+  border-color: var(--dtf-border) !important;
+  background: var(--dtf-surface) !important;
   color: #0f172a !important;
 }
 
@@ -280,6 +314,25 @@ html[data-dtf-theme="light"] .dtm-live-meeting-float :is(strong, span) {
 
 html[data-dtf-theme="light"] .dtm-live-meeting-float :is(.dtm-live-meeting-float__title, .dtm-live-meeting-float__return) {
   color: #4ade80 !important;
+}
+
+html[data-dtf-theme="light"] :is(.modal, #imageModal, #modalViewer, .dtm-live-meeting-float) {
+  color: #ffffff !important;
+}
+
+html[data-dtf-theme="light"] :is(.modal, #imageModal) :is(h1, h2, h3, h4, p, span, div, label, small, strong, em, b, i, time, button) {
+  color: #ffffff !important;
+}
+
+html[data-dtf-theme="light"] :is(.modal, #imageModal) :is(input, select, textarea) {
+  border-color: #ffffff61 !important;
+  background: #07110de8 !important;
+  color: #ffffff !important;
+  color-scheme: dark;
+}
+
+html[data-dtf-theme="light"] :is(.modal, #imageModal) :is(input, select, textarea)::placeholder {
+  color: #cbd5e1 !important;
 }
 
 .dtf-theme-toggle {

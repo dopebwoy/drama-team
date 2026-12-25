@@ -1143,13 +1143,31 @@
         }
 
         html[data-dtf-theme="light"] {
-            --bg: #f2f5f3;
-            --surface: #f9fbfa;
-            --surface-2: #edf2ef;
+            --bg: #dfe8e2;
+            --surface: #eef3ef;
+            --surface-2: #e4ede7;
             --text: #0f172a;
             --muted: #334155;
-            --border: #d6e0da;
+            --border: #c2d1c7;
             --accent: #15803d;
+        }
+
+        html[data-dtf-theme="light"] :is(#contributions-button, #umukomite-button, #logout-button) {
+            border-color: #15803d !important;
+            background: #15803d !important;
+            color: #ffffff !important;
+        }
+
+        html[data-dtf-theme="light"] nav #logout-button {
+            border-color: #991b1b !important;
+            background: #b91c1c !important;
+            color: #ffffff !important;
+        }
+
+        html[data-dtf-theme="light"] nav .nav-button:hover,
+        html[data-dtf-theme="light"] nav .nav-button:focus-visible {
+            color: #ffffff !important;
+            filter: brightness(.94);
         }
 
         html[data-dtf-theme="light"] .modal {
@@ -1197,5 +1215,38 @@
 
         html[data-dtf-theme="light"] .media-group-summary::after {
             color: #15803d !important;
+        }
+
+        html[data-dtf-theme="light"] .modal .gallery-comment-drawer {
+            border-color: #ffffff36 !important;
+            background: rgba(7, 17, 13, .97) !important;
+            color: #ffffff !important;
+        }
+
+        html[data-dtf-theme="light"] .modal .gallery-comment-list,
+        html[data-dtf-theme="light"] .modal .gallery-comment-item,
+        html[data-dtf-theme="light"] .modal .gallery-comment-form {
+            border-color: #ffffff26 !important;
+            background: transparent !important;
+            color: #ffffff !important;
+        }
+
+        html[data-dtf-theme="light"] .modal .gallery-comment-actions button {
+            border: 0 !important;
+            background: transparent !important;
+            color: #86efac !important;
+            box-shadow: none !important;
+        }
+
+        html[data-dtf-theme="light"] .modal :is(.gallery-comment-heading button, .gallery-comment-edit-actions button, .gallery-comment-reply-banner button) {
+            border-color: #ffffff45 !important;
+            background: #07110db8 !important;
+            color: #ffffff !important;
+        }
+
+        html[data-dtf-theme="light"] .modal .gallery-comment-form > button[type="submit"] {
+            border-color: #22c55e !important;
+            background: #15803d !important;
+            color: #ffffff !important;
         }
 

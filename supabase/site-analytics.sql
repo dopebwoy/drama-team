@@ -30,6 +30,9 @@ create table if not exists public.site_activity_logs (
   created_at timestamptz not null default now()
 );
 
+alter table public.device_sessions
+  add column if not exists location_label text;
+
 create index if not exists site_activity_logs_created_idx
   on public.site_activity_logs (created_at desc);
 create index if not exists site_activity_logs_action_created_idx

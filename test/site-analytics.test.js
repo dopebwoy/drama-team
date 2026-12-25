@@ -14,10 +14,10 @@ function makeDeviceToken() {
   return `${expires}.${signature}`;
 }
 
-function sessionRequest(event, token = makeDeviceToken()) {
-  return new Request('https://example.test/.netlify/functions/site-admin', {
+function sessionRequest(event, token = makeDeviceToken(), extraHeaders = {}, requestUrl = 'http://localhost:8888/.netlify/functions/site-admin') {
+  return new Request(requestUrl, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-dtf-device-id': deviceId, 'x-dtf-device-token': token },
+    headers: { 'Content-Type': 'application/json', 'x-dtf-device-id': deviceId, 'x-dtf-device-token': token, ...extraHeaders },
     body: JSON.stringify({ action: 'device-session', event, sessionId, deviceId, deviceToken: token, displayName: 'Rugwiro', pagePath: '/store.html?tab=photos' })
   });
 }
@@ -53,6 +53,7 @@ test('signed page visit start, heartbeat, and leave update duration and audit ev
       assert.equal(row.device_id, deviceId);
       assert.equal(row.display_name, 'Rugwiro');
       assert.equal(row.page_path, '/store.html');
+      assert.equal(row.location_label, 'Localhost');
       enteredAt = row.entered_at;
       return Response.json([{ id: sessionId }], { status: 201 });
     }
@@ -77,6 +78,28 @@ test('signed page visit start, heartbeat, and leave update duration and audit ev
   assert.deepEqual(calls.filter(call => call.path.endsWith('/site_activity_logs')).map(call => call.body.action_type), ['Page Visit Started', 'Page Visit Ended']);
 });
 
+test('visit sessions store Netlify city/region/country and fall back to country headers', async t => {
+  saveEnvironment(t);
+  const locations = [];
+  globalThis.fetch = async (input, options = {}) => {
+    const target = new URL(input);
+    if (target.pathname.endsWith('/device_registry')) return Response.json([{ name: 'Rugwiro', is_blocked: false }]);
+    if (target.pathname.endsWith('/device_sessions') && options.method === 'POST') {
+      locations.push(JSON.parse(options.body).location_label);
+      return Response.json([{ id: sessionId }], { status: 201 });
+    }
+    if (target.pathname.endsWith('/site_activity_logs')) return new Response(null, { status: 204 });
+    assert.fail(`Unexpected location request: ${target}`);
+  };
+  const netlifyGeo = Buffer.from(JSON.stringify({ city: 'Kigali', subdivision: { name: 'Kigali City' }, country: { name: 'Rwanda', code: 'RW' } })).toString('base64');
+  const remoteUrl = 'https://example.test/.netlify/functions/site-admin';
+  const geoResponse = await siteAdmin(sessionRequest('start', makeDeviceToken(), { 'x-nf-geo': netlifyGeo }, remoteUrl));
+  assert.equal(geoResponse.status, 200);
+  assert.equal((await geoResponse.json()).locationLabel, 'Kigali, Kigali City, Rwanda');
+  await siteAdmin(sessionRequest('start', makeDeviceToken(), { 'x-country': 'RW' }, remoteUrl));
+  assert.deepEqual(locations, ['Kigali, Kigali City, Rwanda', 'RW']);
+});
+
 test('invalid page visit signatures cannot write session rows', async t => {
   saveEnvironment(t);
   globalThis.fetch = async () => assert.fail('An invalid device token must be rejected before database access.');
@@ -88,10 +111,12 @@ test('site analytics rows are limited to the local developer console', async t =
   saveEnvironment(t);
   process.env.DTM_LOCAL_DEV = 'true';
   let reads = 0;
+  const queries = [];
   globalThis.fetch = async input => {
     const target = new URL(input);
     reads++;
-    if (target.pathname.endsWith('/device_sessions')) return Response.json([{ id: sessionId, device_id: deviceId, display_name: 'Rugwiro' }]);
+    queries.push(target);
+    if (target.pathname.endsWith('/device_sessions')) return Response.json([{ id: sessionId, device_id: deviceId, display_name: 'Rugwiro', location_label: 'Kigali, Rwanda' }]);
     if (target.pathname.endsWith('/site_activity_logs')) return Response.json([{ id: sessionId, actor_name: 'Rugwiro', action_type: 'Liked Group' }]);
     if (target.pathname.endsWith('/device_registry')) return Response.json([{ device_id: deviceId, name: 'Rugwiro' }]);
     assert.fail(`Unexpected analytics request: ${target}`);
@@ -105,13 +130,18 @@ test('site analytics rows are limited to the local developer console', async t =
   const local = await siteAdmin(new Request(`${localOrigin}/.netlify/functions/site-admin`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Origin: localOrigin, 'X-DTM-Local-Developer': 'true' },
-    body: JSON.stringify({ action: 'developer-site-analytics' })
+    body: JSON.stringify({ action: 'developer-site-analytics', days: 1 })
   }));
   assert.equal(local.status, 200);
   const result = await local.json();
+  assert.equal(result.days, 1);
+  assert.ok(queries.every(query => query.searchParams.get('limit') === '1000'));
+  assert.ok(queries.some(query => query.pathname.endsWith('/device_sessions') && query.searchParams.get('entered_at')?.startsWith('gte.')));
   assert.equal(result.sessions[0].device_id, deviceId);
+  assert.equal(result.sessions[0].location_label, 'Kigali, Rwanda');
   assert.equal(result.actions[0].action_type, 'Liked Group');
   assert.equal(result.devices[0].device_id, deviceId);
+  assert.equal(result.devices[0].location_label, 'Kigali, Rwanda');
 });
 
 test('analytics migration and developer dashboard provide protected table data and local-only controls', async () => {
@@ -125,6 +155,7 @@ test('analytics migration and developer dashboard provide protected table data a
   assert.match(sql, /create table if not exists public\.device_sessions/i);
   assert.match(sql, /duration_seconds integer not null/i);
   assert.match(sql, /create table if not exists public\.site_activity_logs/i);
+  assert.match(sql, /alter table public\.device_sessions\s+add column if not exists location_label text/i);
   assert.match(sql, /enable row level security/i);
   assert.match(sql, /log_gallery_media_upload/);
   assert.match(photoWorker, /uploader_device_id: item\.uploaderDeviceId/);
@@ -132,9 +163,14 @@ test('analytics migration and developer dashboard provide protected table data a
   assert.match(guard, /window\.setInterval[\s\S]*?30_000/);
   assert.match(guard, /navigator\.sendBeacon/);
   assert.match(developer, /Current Active Users/);
-  assert.match(developer, /Total Visits Today/);
+  assert.match(developer, /Visits in Selected Window/);
   assert.match(developer, /deviceVisitsTable/);
   assert.match(developer, /siteActivityTable/);
   assert.match(developer, /Archived meeting attendance/);
   assert.match(developer, /developer-site-analytics/);
+  assert.match(developer, /data-analytics-days="1"/);
+  assert.match(developer, /restoreSelectedMedia/);
+  assert.match(developer, /clearAllDeletedMedia/);
+  assert.match(developer, /📍 Location/);
+  assert.doesNotMatch(developer, /<link[^>]+theme\.css/i);
 });

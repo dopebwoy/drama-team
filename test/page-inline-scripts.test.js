@@ -94,7 +94,12 @@ test('gallery comment drawer supports owner controls, replies, edited labels, an
   assert.match(html, /id="galleryCommentReplyBanner"[^>]*hidden/);
   assert.match(html, /id="galleryCommentReplyAuthor"/);
   assert.match(html, /id="cancelGalleryCommentReply"/);
+  assert.match(source, /"X-Device-Id": deviceId[\s\S]*?"X-Device-Token": deviceToken/);
+  assert.match(source, /headers: likeRequestHeaders\(\),[\s\S]*?cache: "no-store"/);
   assert.match(source, /parent_id: parentId/);
+  assert.match(source, /const rootComment = parentId \? displayedGroupComments\.find/);
+  assert.match(source, /replyParentId = replyTarget\.id[\s\S]*?galleryCommentText\.focus\(\{ preventScroll: true \}\)/);
+  assert.match(source, /commentsByParent\.set\(parentId, replies\)/);
   assert.match(source, /if \(comment\.is_owner === true\)[\s\S]*?makeAction\("Edit"[\s\S]*?makeAction\("Delete"/);
   assert.match(source, /comment\.updated_at[\s\S]*?\(edited\)/);
   assert.match(source, /mutateGalleryComment\("PATCH"/);

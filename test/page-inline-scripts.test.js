@@ -251,6 +251,15 @@ test('guard timeout aborts are silent while cached access remains valid', async 
   assert.match(guard, /isLocalDevHost\(\) && hasValidCachedAccess\(\)/);
 });
 
+test('guard location errors stay on the protected page with retry', async () => {
+  const guard = await readFile(path.join(projectRoot, 'guard.js'), 'utf8');
+  assert.match(guard, /enableHighAccuracy: false, timeout: 20000, maximumAge: 1800000/);
+  assert.match(guard, /catch \(error\) \{\s*showLocationPermissionWaiting\(error\?\.message, true\);\s*return false;\s*\}/);
+  assert.match(guard, /retry\.textContent = 'Retry Location'/);
+  assert.match(guard, /retry\.onclick = \(\) => location\.reload\(\)/);
+  assert.doesNotMatch(guard, /redirectForLocationPermission|location\.replace\('\/index\.html'\)/);
+});
+
 test('Latest upload cards prefer upload titles and only request lazy thumbnails', async () => {
   const html = await readFile(path.join(projectRoot, 'index.html'), 'utf8');
   assert.match(html, /select\("file_name, group_title, storage_path, created_at"\)/);

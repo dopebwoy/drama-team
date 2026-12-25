@@ -14,11 +14,11 @@ function makeDeviceToken() {
   return `${expires}.${signature}`;
 }
 
-function sessionRequest(event, token = makeDeviceToken(), extraHeaders = {}, requestUrl = 'http://localhost:8888/.netlify/functions/site-admin') {
+function sessionRequest(event, token = makeDeviceToken(), extraHeaders = {}, requestUrl = 'http://localhost:8888/.netlify/functions/site-admin', extraBody = {}) {
   return new Request(requestUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-dtf-device-id': deviceId, 'x-dtf-device-token': token, ...extraHeaders },
-    body: JSON.stringify({ action: 'device-session', event, sessionId, deviceId, deviceToken: token, displayName: 'Rugwiro', pagePath: '/store.html?tab=photos' })
+    body: JSON.stringify({ action: 'device-session', event, sessionId, deviceId, deviceToken: token, displayName: 'Rugwiro', pagePath: '/store.html?tab=photos', ...extraBody })
   });
 }
 
@@ -97,7 +97,8 @@ test('visit sessions store Netlify city/region/country and fall back to country 
   assert.equal(geoResponse.status, 200);
   assert.equal((await geoResponse.json()).locationLabel, 'Kigali, Kigali City, Rwanda');
   await siteAdmin(sessionRequest('start', makeDeviceToken(), { 'x-country': 'RW' }, remoteUrl));
-  assert.deepEqual(locations, ['Kigali, Kigali City, Rwanda', 'RW']);
+  await siteAdmin(sessionRequest('start', makeDeviceToken(), { 'x-country': 'RW' }, remoteUrl, { precise_location: 'Nyabihu, Rwanda' }));
+  assert.deepEqual(locations, ['Kigali, Kigali City, Rwanda', 'RW', 'Nyabihu, Rwanda']);
 });
 
 test('invalid page visit signatures cannot write session rows', async t => {
@@ -145,12 +146,15 @@ test('site analytics rows are limited to the local developer console', async t =
 });
 
 test('analytics migration and developer dashboard provide protected table data and local-only controls', async () => {
-  const [sql, guard, developer, photoWorker, store] = await Promise.all([
+  const [sql, guard, developer, photoWorker, store, index, login, storePage] = await Promise.all([
     readFile(new URL('../supabase/site-analytics.sql', import.meta.url), 'utf8'),
     readFile(new URL('../guard.js', import.meta.url), 'utf8'),
     readFile(new URL('../dev-secret.html', import.meta.url), 'utf8'),
     readFile(new URL('../upload-worker.js', import.meta.url), 'utf8'),
-    readFile(new URL('../store.js', import.meta.url), 'utf8')
+    readFile(new URL('../store.js', import.meta.url), 'utf8'),
+    readFile(new URL('../index.html', import.meta.url), 'utf8'),
+    readFile(new URL('../login.html', import.meta.url), 'utf8'),
+    readFile(new URL('../store.html', import.meta.url), 'utf8')
   ]);
   assert.match(sql, /create table if not exists public\.device_sessions/i);
   assert.match(sql, /duration_seconds integer not null/i);
@@ -162,6 +166,13 @@ test('analytics migration and developer dashboard provide protected table data a
   assert.match(store, /uploader_device_id: window\.dtfDeviceId/);
   assert.match(guard, /window\.setInterval[\s\S]*?30_000/);
   assert.match(guard, /navigator\.sendBeacon/);
+  assert.match(guard, /locationCacheLifetimeMs = 30 \* 60 \* 1000/);
+  assert.match(guard, /navigator\.geolocation\?\.getCurrentPosition/);
+  assert.match(guard, /protectedLocationPages/);
+  assert.match(guard, /showLocationPermissionWaiting\(error\?\.message, true\)/);
+  assert.match(guard, /retry\.textContent = 'Retry Location'/);
+  assert.doesNotMatch(guard, /location\.replace\('\/index\.html'\)/);
+  assert.doesNotMatch(guard, /promptHomeLocationOnce|installLocationRequiredCard|location_required=1/);
   assert.match(developer, /Current Active Users/);
   assert.match(developer, /Visits in Selected Window/);
   assert.match(developer, /deviceVisitsTable/);
@@ -173,4 +184,7 @@ test('analytics migration and developer dashboard provide protected table data a
   assert.match(developer, /clearAllDeletedMedia/);
   assert.match(developer, /📍 Location/);
   assert.doesNotMatch(developer, /<link[^>]+theme\.css/i);
+  assert.doesNotMatch(index, /dtf-location-(?:required|home-note|home-button)/);
+  assert.match(storePage, /data-dtf-location-protected="true"/);
+  assert.match(login, /data-dtf-location-protected="true"/);
 });

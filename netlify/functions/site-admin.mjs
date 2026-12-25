@@ -417,7 +417,10 @@ async function handleSiteAdminRequest(request) {
       }
       const displayName = cleanString(body.displayName, 80) || cleanString(registered.name, 80) || 'Visitor';
       const pagePath = cleanActivityPagePath(body.pagePath);
-      const locationLabel = requestLocationLabel(request);
+      const suppliedLocation = typeof body.precise_location === 'string'
+        ? cleanString(body.precise_location, 200)
+        : cleanString(body.precise_location?.label, 200);
+      const locationLabel = suppliedLocation || requestLocationLabel(request);
       const now = new Date();
       if (event === 'start') {
         const enteredAt = now.toISOString();

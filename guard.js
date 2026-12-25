@@ -143,6 +143,9 @@
   const managerSessionKey = 'dtm_manager_session';
   const managerLastPageKey = 'dtm_manager_last_page';
   const managerPageNames = new Set(['umukomite.html', 'manager.html']);
+  const protectedLocationPages = new Set(['store.html', 'login.html', 'contributions.html', 'meeting.html', 'umukomite.html', 'manager.html']);
+  const locationCacheKey = 'dtf_precise_location';
+  const locationCacheLifetimeMs = 30 * 60 * 1000;
   function getManagerSessionToken() {
     const persistentToken = localStorage.getItem(managerSessionKey);
     if (persistentToken) return persistentToken;
@@ -169,7 +172,7 @@
   window.dtmManagerSessionRejected = rejectManagerSession;
   const currentManagerToken = getManagerSessionToken();
   if (currentManagerToken && managerPageNames.has(pageName)) localStorage.setItem(managerLastPageKey, pageName);
-  const sensitivePages = new Set(['umukomite.html', 'manager.html', 'meeting.html']);
+  const sensitivePages = protectedLocationPages;
   const isSensitivePage = sensitivePages.has(pageName);
   const idKey = 'dtf_device_id';
   let deviceId = localStorage.getItem(idKey);
@@ -211,6 +214,68 @@
   function isLocalDevHost() {
     return typeof location !== 'undefined' && ['localhost', '127.0.0.1', '::1', '[::1]'].includes(location.hostname);
   }
+  function readPreciseLocation() {
+    try {
+      const value = JSON.parse(localStorage.getItem(locationCacheKey) || 'null');
+      const age = Date.now() - Number(value?.grantedAt);
+      return value && age >= 0 && age < locationCacheLifetimeMs ? value : null;
+    } catch { return null; }
+  }
+  function geocodeCoordinates(latitude, longitude) {
+    const endpoint = window.dtfReverseGeocodeEndpoint || 'https://nominatim.openstreetmap.org/reverse';
+    const url = new URL(endpoint);
+    url.search = new URLSearchParams({ format: 'jsonv2', zoom: '14', addressdetails: '1', 'accept-language': 'en', lat: String(latitude), lon: String(longitude) }).toString();
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 5000);
+    return fetch(url, { headers: { Accept: 'application/json' }, signal: controller.signal }).then(async response => {
+      if (!response.ok) return '';
+      const data = await response.json().catch(() => ({}));
+      const address = data.address || {};
+      const place = address.suburb || address.neighbourhood || address.city_district || address.town || address.village || address.city || address.county || '';
+      const city = address.city || address.town || address.village || address.municipality || address.state_district || '';
+      const district = address.city_district || address.county || '';
+      const country = address.country || '';
+      const parts = [];
+      for (const item of [place, city, district, country]) {
+        const value = typeof item === 'string' ? item.replace(/[\u0000-\u001f\u007f]/g, ' ').trim() : '';
+        if (value && !parts.some(existing => existing.toLowerCase() === value.toLowerCase())) parts.push(value);
+      }
+      return parts.join(', ').slice(0, 200);
+    }).catch(() => '').finally(() => window.clearTimeout(timeout));
+  }
+  function requestPreciseLocation() {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation?.getCurrentPosition) { reject(new Error('Location is unavailable in this browser.')); return; }
+      navigator.geolocation.getCurrentPosition(async position => {
+        try {
+          const latitude = Number(position.coords.latitude);
+          const longitude = Number(position.coords.longitude);
+          if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude) || Math.abs(longitude) > 180) {
+            reject(new Error('The browser returned an invalid location.')); return;
+          }
+          const label = await geocodeCoordinates(latitude, longitude);
+          const value = { grantedAt: Date.now(), label };
+          localStorage.setItem(locationCacheKey, JSON.stringify(value));
+          resolve(value);
+        } catch (error) { reject(error); }
+      }, error => {
+        const detail = error?.code === 1 ? 'Location permission was denied. Allow location in your browser settings to continue.'
+          : error?.code === 3 ? 'Location could not be determined in time. Please try again.'
+            : 'Location could not be determined. Please check your device settings and try again.';
+        reject(Object.assign(new Error(detail), { code: error?.code }));
+      }, { enableHighAccuracy: false, timeout: 20000, maximumAge: 1800000 });
+    });
+  }
+  async function ensureProtectedLocation() {
+    if (!protectedLocationPages.has(pageName)) return true;
+    if (readPreciseLocation()) return true;
+    showLocationPermissionWaiting();
+    try { await requestPreciseLocation(); return true; }
+    catch (error) {
+      showLocationPermissionWaiting(error?.message, true);
+      return false;
+    }
+  }
   async function guardFetch(url, options = {}) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);
@@ -226,8 +291,11 @@
     finally { clearTimeout(timeout); }
   }
   const accessStyle = document.createElement('style');
-  accessStyle.textContent = '#dtf-access-verifying{position:fixed;top:8px;right:8px;z-index:2147483646;display:flex;align-items:center;pointer-events:none;color:#f3efe7;font:12px/1.4 system-ui,sans-serif}.dtf-access-verifying-card{display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid #303943;border-radius:10px;background:#161b22ef;box-shadow:0 1px 3px #0003}.dtf-access-verifying-card .dtf-button-spinner{width:16px;height:16px;flex-basis:16px;border-width:2px;color:#22c55e}html[data-dtf-theme="light"] .dtf-access-verifying-card{background:#fff;color:#17241b;border-color:#d3e0d6}';
+  accessStyle.textContent = 'html.dtf-access-pending body>*:not(#dtf-access-verifying){visibility:hidden!important}#dtf-access-verifying{position:fixed;top:8px;right:8px;z-index:2147483646;display:flex;align-items:center;pointer-events:none;color:#f3efe7;font:12px/1.4 system-ui,sans-serif}.dtf-access-verifying-card{display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid #303943;border-radius:10px;background:#161b22ef;box-shadow:0 1px 3px #0003}.dtf-access-verifying-card .dtf-button-spinner{width:16px;height:16px;flex-basis:16px;border-width:2px;color:#22c55e}html[data-dtf-theme="light"] .dtf-access-verifying-card{background:#fff;color:#17241b;border-color:#d3e0d6}.dtf-location-card{margin:14px auto;padding:18px;border:1px solid #4f46e5;border-radius:14px;background:#0f152b;color:#fff;box-shadow:0 12px 30px #080b1888}.dtf-location-card h2{margin:0 0 6px}.dtf-location-card p{margin:7px 0;color:#d5daf1}.dtf-location-card select,.dtf-location-card button{margin:4px;padding:9px 12px;border:1px solid #6366f1;border-radius:8px;font:inherit}.dtf-location-card select{background:#090d1c;color:#fff}.dtf-location-card button{background:#4f46e5;color:#fff;font-weight:700;cursor:pointer}.dtf-location-card button:disabled{opacity:.6}.dtf-location-card a{color:#c7d2fe}.dtf-location-card [role=alert]{color:#fecaca}';
   (document.head || document.documentElement).append(accessStyle);
+  const locationPromptStyle = document.createElement('style');
+  locationPromptStyle.textContent = '.dtf-location-prompt-screen{inset:0!important;top:0!important;display:grid!important;place-items:center;pointer-events:auto!important;padding:24px;background:#06070c;color:#fff}.dtf-location-prompt-card{width:min(100%,520px);padding:24px;border:1px solid #243056;border-radius:16px;background:#0f152b;box-shadow:0 24px 70px #0008;font:16px/1.5 system-ui,sans-serif}.dtf-location-prompt-card h1{margin:0 0 10px;font-size:1.4rem}.dtf-location-prompt-card p{margin:0 0 14px;color:#d5daf1}.dtf-location-prompt-card a{color:#c7d2fe}';
+  (document.head || document.documentElement).append(locationPromptStyle);
   function showVerifying() {
     document.documentElement.classList.add('dtf-access-pending');
     const attach = () => {
@@ -244,6 +312,34 @@
     };
     if (document.body) attach();
     else document.addEventListener('DOMContentLoaded', attach, { once: true });
+  }
+  function showLocationPermissionWaiting(message = '', allowRetry = false) {
+    showVerifying();
+    const fill = () => {
+      if (!verifyingScreen?.isConnected) return;
+      verifyingScreen.dataset.locationPrompt = 'true';
+      verifyingScreen.className = 'dtf-location-prompt-screen';
+      const card = document.createElement('section'); card.className = 'dtf-location-prompt-card';
+      const title = document.createElement('h1'); title.textContent = 'Location is required to continue';
+      card.append(title);
+      if (message) {
+        const detail = document.createElement('p');
+        detail.textContent = message;
+        card.append(detail);
+      }
+      if (allowRetry) {
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.textContent = 'Retry Location';
+        retry.onclick = () => location.reload();
+        card.append(retry);
+      }
+      const credit = document.createElement('small'); credit.append(document.createTextNode('Reverse lookup by '));
+      const link = document.createElement('a'); link.href = 'https://www.openstreetmap.org/copyright'; link.target = '_blank'; link.rel = 'noopener'; link.textContent = '© OpenStreetMap contributors'; credit.append(link);
+      card.append(credit); verifyingScreen.replaceChildren(card);
+    };
+    if (verifyingScreen?.isConnected) fill();
+    else document.addEventListener('DOMContentLoaded', fill, { once: true });
   }
   const revealPage = () => {
     document.documentElement.classList.remove('dtf-access-pending');
@@ -303,7 +399,8 @@
       action: 'device-session', event, sessionId: trackedSessionId,
       deviceId, deviceToken,
       displayName: localStorage.getItem('name') || sessionStorage.getItem('dtm_name') || 'Visitor',
-      pagePath: location.pathname || '/'
+      pagePath: location.pathname || '/',
+      precise_location: readPreciseLocation()?.label || null
     };
     const response = await fetch(window.getApiUrl('/.netlify/functions/site-admin'), {
       method: 'POST', keepalive,
@@ -361,7 +458,8 @@
       action: 'device-session', event: 'leave', sessionId: trackedSessionId,
       deviceId, deviceToken: localStorage.getItem(tokenKey) || '',
       displayName: localStorage.getItem('name') || sessionStorage.getItem('dtm_name') || 'Visitor',
-      pagePath: location.pathname || '/'
+      pagePath: location.pathname || '/',
+      precise_location: readPreciseLocation()?.label || null
     });
     const blob = new Blob([payload], { type: 'application/json' });
     const sent = navigator.sendBeacon?.(window.getApiUrl('/.netlify/functions/site-admin'), blob) === true;
@@ -492,50 +590,51 @@
       show(window.formatFriendlyError(error), 'warning');
     }
   }
-  const managerPage = managerPageNames.has(pageName);
-  if (managerPage) {
-    if (!currentManagerToken) rejectManagerSession();
-    else {
-      const cachedAccess = readFreshCache() || readCachedAccess();
-      if (cachedAccess) {
-        applyState(cachedAccess.state);
-      } else showVerifying();
-
-      let managerCheckInProgress = false;
-      const verifyManagerAccess = async () => {
-        if (managerCheckInProgress || managerSessionRedirecting || document.hidden) return;
-        managerCheckInProgress = true;
-        try {
-          const accessCheck = refresh();
-          const managerIsValid = await validateManagerSession();
-          if (!managerIsValid) {
-            if (!managerSessionRedirecting) show('Could not verify the manager session. Protected actions may be unavailable.', 'warning');
-            return;
-          }
-          blocked.hidden = true;
-          await accessCheck;
-        } finally {
-          managerCheckInProgress = false;
-        }
-      };
-      void verifyManagerAccess();
-      window.setInterval(verifyManagerAccess, 30000);
-      document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) void verifyManagerAccess();
-      });
-    }
-  } else if (pageName !== 'dev-secret.html') {
-    const freshCache = readFreshCache();
-    const cachedAccess = freshCache || readCachedAccess();
-    if (cachedAccess) {
-      applyState(cachedAccess.state);
-    } else if (isSensitivePage) showVerifying();
-    else revealPage();
-    if (pageName !== 'login.html') refresh();
-  } else revealPage();
-  if (pageName === 'index.html') resumeManagerFromIndex();
-  else if (!managerPage && pageName !== 'dev-secret.html' && currentManagerToken) validateManagerSession();
   window.dtfDeviceId = deviceId;
   window.dtfDeviceToken = () => localStorage.getItem(tokenKey) || '';
-  if (pageName === 'login.html') void registerLoginPageForTracking();
+  async function initializePageAccess() {
+    if (!await ensureProtectedLocation()) return;
+    const managerPage = managerPageNames.has(pageName);
+    if (managerPage) {
+      if (!currentManagerToken) rejectManagerSession();
+      else {
+        const cachedAccess = readFreshCache() || readCachedAccess();
+        if (cachedAccess) applyState(cachedAccess.state);
+        else showVerifying();
+        let managerCheckInProgress = false;
+        const verifyManagerAccess = async () => {
+          if (managerCheckInProgress || managerSessionRedirecting || document.hidden) return;
+          managerCheckInProgress = true;
+          try {
+            const accessCheck = refresh();
+            const managerIsValid = await validateManagerSession();
+            if (!managerIsValid) {
+              if (!managerSessionRedirecting) show('Could not verify the manager session. Protected actions may be unavailable.', 'warning');
+              return;
+            }
+            blocked.hidden = true;
+            await accessCheck;
+          } finally { managerCheckInProgress = false; }
+        };
+        void verifyManagerAccess();
+        window.setInterval(verifyManagerAccess, 30000);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) void verifyManagerAccess(); });
+      }
+    } else if (pageName !== 'dev-secret.html') {
+      const cachedAccess = readFreshCache() || readCachedAccess();
+      if (pageName === 'login.html') {
+        if (cachedAccess) applyState(cachedAccess.state); else revealPage();
+        void registerLoginPageForTracking();
+      } else {
+        if (cachedAccess) applyState(cachedAccess.state);
+        else if (isSensitivePage) showVerifying();
+        else revealPage();
+        void refresh();
+      }
+    } else revealPage();
+    if (pageName === 'index.html') {
+      void resumeManagerFromIndex();
+    } else if (!managerPage && pageName !== 'dev-secret.html' && currentManagerToken) void validateManagerSession();
+  }
+  void initializePageAccess();
 })();

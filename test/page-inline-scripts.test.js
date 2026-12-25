@@ -44,7 +44,7 @@ test('store page loads its cacheable stylesheet and deferred page script', async
   assert.equal(result.status, 0, `store.js did not parse: ${result.stderr}`);
 });
 
-test('mobile Reels action rail stacks icon-only download above gallery likes', async () => {
+test('mobile Reels action rail stacks icon-only download, likes, and comments', async () => {
   const [html, css, source] = await Promise.all([
     readFile(path.join(projectRoot, 'store.html'), 'utf8'),
     readFile(path.join(projectRoot, 'store.css'), 'utf8'),
@@ -52,14 +52,54 @@ test('mobile Reels action rail stacks icon-only download above gallery likes', a
   ]);
   const rail = html.match(/<div class="modal-action-rail" id="modalActionRail"[\s\S]*?<\/div>/)?.[0] || '';
   assert.ok(rail.indexOf('id="downloadImage"') < rail.indexOf('id="modalGroupLike"'));
+  assert.ok(rail.indexOf('id="modalGroupLike"') < rail.indexOf('id="modalGroupComments"'));
   assert.match(rail, /class="download-icon" aria-hidden="true">📥<\/span>/u);
   assert.match(rail, /class="download-label">Download<\/span>/);
   assert.match(css, /\.modal\.is-reels-viewer \.modal-action-rail\s*\{[\s\S]*?flex-direction:\s*column/);
   assert.match(css, /\.modal\.is-reels-viewer \.media-download-button\s*\{\s*order:\s*0/);
   assert.match(css, /\.modal\.is-reels-viewer \.modal-group-like\s*\{\s*order:\s*1/);
+  assert.match(css, /\.modal\.is-reels-viewer \.gallery-comment-button\s*\{\s*order:\s*2/);
   assert.match(css, /\.modal\.is-reels-viewer \.download-label\s*\{\s*display:\s*none/);
   assert.match(source, /function syncModalActionRailOrder\(isReelsViewer\)/);
-  assert.match(source, /\[downloadImageButton, modalGroupLikeButton\]/);
+  assert.match(source, /\[downloadImageButton, modalGroupLikeButton, modalGroupCommentsButton\]/);
+});
+
+test('Reels videos autoplay with a muted fallback and the viewer loads shared group comments', async () => {
+  const [html, css, source, server] = await Promise.all([
+    readFile(path.join(projectRoot, 'store.html'), 'utf8'),
+    readFile(path.join(projectRoot, 'store.css'), 'utf8'),
+    readFile(path.join(projectRoot, 'store.js'), 'utf8'),
+    readFile(path.join(projectRoot, 'scripts/dev-server.mjs'), 'utf8')
+  ]);
+  assert.match(html, /id="zoomedVideo" controls autoplay playsinline hidden/);
+  assert.match(html, /id="videoUnmuteButton"[^>]*hidden/);
+  assert.match(html, /id="galleryCommentDrawer" class="gallery-comment-drawer"[^>]*hidden/);
+  assert.match(html, /id="galleryCommentText"[^>]*maxlength="1000"[^>]*required/);
+  assert.match(css, /\.gallery-comment-drawer\s*\{[\s\S]*?animation:\s*gallery-comments-rise/);
+  assert.match(css, /\.gallery-comment-list\s*\{[\s\S]*?overflow-y:\s*auto/);
+  assert.match(source, /zoomedVideo\.playsInline = true/);
+  assert.match(source, /zoomedVideo\.muted = true;[\s\S]*?await zoomedVideo\.play\(\)/);
+  assert.match(source, /zoomedVideo\.pause\(\)/);
+  assert.match(source, /gallery-comment\?\$\{query\}/);
+  assert.match(source, /gallery-comment"\), \{[\s\S]*?method: "POST"/);
+  assert.match(server, /'gallery-comment'/);
+});
+
+test('gallery comment drawer supports owner controls, replies, edited labels, and nested reply styling', async () => {
+  const [html, css, source] = await Promise.all([
+    readFile(path.join(projectRoot, 'store.html'), 'utf8'),
+    readFile(path.join(projectRoot, 'store.css'), 'utf8'),
+    readFile(path.join(projectRoot, 'store.js'), 'utf8')
+  ]);
+  assert.match(html, /id="galleryCommentReplyBanner"[^>]*hidden/);
+  assert.match(html, /id="galleryCommentReplyAuthor"/);
+  assert.match(html, /id="cancelGalleryCommentReply"/);
+  assert.match(source, /parent_id: parentId/);
+  assert.match(source, /if \(comment\.is_owner === true\)[\s\S]*?makeAction\("Edit"[\s\S]*?makeAction\("Delete"/);
+  assert.match(source, /comment\.updated_at[\s\S]*?\(edited\)/);
+  assert.match(source, /mutateGalleryComment\("PATCH"/);
+  assert.match(source, /mutateGalleryComment\("DELETE"/);
+  assert.match(css, /\.gallery-comment-replies\s*\{[\s\S]*?border-left:\s*2px solid/);
 });
 
 test('store file-input upload dependencies are defined and deferred scripts load them in order', async () => {

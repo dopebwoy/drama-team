@@ -156,6 +156,16 @@ test('bottom meeting controls keep a compact two-column phone layout', async () 
   assert.match(html, /#roomControls > button \{ width:100%; min-width:0; min-height:42px; padding:6px 8px; border-radius:6px; font-size:12px/);
 });
 
+test('meeting HUD has only its three tabs and keeps actions and participant scrolling available', async () => {
+  const html = await readFile(path.join(projectRoot, 'meeting.html'), 'utf8');
+  assert.deepEqual([...html.matchAll(/data-hud-tab="([^"]+)"/g)].map(([, name]) => name), ['chat', 'reactions', 'activity']);
+  assert.doesNotMatch(html, /seeMoreParticipants|stage-see-more|participants-expanded|Show more|Show less/);
+  assert.match(html, /id="screenButton"[^>]*>Share screen<\/button>\s*<button id="leaveButton"[^>]*>Leave room<\/button>/);
+  assert.match(html, /controls\.hidden = !isVisible/);
+  assert.match(html, /\.room\.is-live #participants\s*\{[\s\S]*?overflow-y:\s*auto/);
+  assert.match(html, /\.room\.is-live #participants \{ display: flex; flex-direction: row;[\s\S]*?overflow-x: auto/);
+});
+
 test('both meeting consoles show mic and camera status with remote moderation controls', async () => {
   const [developer, manager] = await Promise.all([
     readFile(path.join(projectRoot, 'dev-secret.html'), 'utf8'),

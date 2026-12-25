@@ -216,6 +216,7 @@ const blockedRoots = new Set(['.git', '.netlify', '.vscode', 'node_modules', 'ne
 const blockedFiles = new Set(['package.json', 'package-lock.json', '.gitignore', 'netlify.toml']);
 const liveServerOrigins = new Set(['http://127.0.0.1:5500', 'http://localhost:5500']);
 const functionCorsMethods = 'GET, POST, OPTIONS';
+const galleryCommentCorsMethods = 'GET, POST, PATCH, PUT, DELETE, OPTIONS';
 const functionCorsHeaderNames = [
   'Content-Type',
   'Authorization',
@@ -230,8 +231,9 @@ const functionCorsHeaderNames = [
 function addFunctionCorsHeaders(request, headers) {
   const origin = request.headers.origin;
   if (!liveServerOrigins.has(origin)) return headers;
+  const pathname = new URL(request.url, 'http://localhost').pathname;
   headers.set('Access-Control-Allow-Origin', origin);
-  headers.set('Access-Control-Allow-Methods', functionCorsMethods);
+  headers.set('Access-Control-Allow-Methods', pathname === '/.netlify/functions/gallery-comment' ? galleryCommentCorsMethods : functionCorsMethods);
   headers.set('Access-Control-Allow-Headers', functionCorsHeaderNames);
   headers.set('Access-Control-Max-Age', '600');
   const vary = headers.get('Vary');

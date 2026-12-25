@@ -147,6 +147,10 @@
             </header>
             <div id="galleryCommentList" class="gallery-comment-list" role="log" aria-live="polite" aria-relevant="additions text"></div>
             <form id="galleryCommentForm" class="gallery-comment-form">
+                <div id="galleryCommentReplyBanner" class="gallery-comment-reply-banner" hidden>
+                    <span>Replying to <strong id="galleryCommentReplyAuthor"></strong></span>
+                    <button type="button" id="cancelGalleryCommentReply" aria-label="Cancel reply">&times;</button>
+                </div>
                 <label class="sr-only" for="galleryCommentAuthor">Name (optional)</label>
                 <input id="galleryCommentAuthor" name="authorName" maxlength="80" autocomplete="nickname" placeholder="Name (optional)">
                 <label class="sr-only" for="galleryCommentText">Comment</label>

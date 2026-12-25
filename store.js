@@ -172,6 +172,9 @@ window.dataLayer = window.dataLayer || [];
         const galleryCommentGroupTitle = document.getElementById("galleryCommentGroupTitle");
         const galleryCommentList = document.getElementById("galleryCommentList");
         const galleryCommentForm = document.getElementById("galleryCommentForm");
+        const galleryCommentReplyBanner = document.getElementById("galleryCommentReplyBanner");
+        const galleryCommentReplyAuthor = document.getElementById("galleryCommentReplyAuthor");
+        const cancelGalleryCommentReplyButton = document.getElementById("cancelGalleryCommentReply");
         const galleryCommentAuthor = document.getElementById("galleryCommentAuthor");
         const galleryCommentText = document.getElementById("galleryCommentText");
         const sendGalleryCommentButton = document.getElementById("sendGalleryComment");
@@ -201,6 +204,9 @@ window.dataLayer = window.dataLayer || [];
         let currentFileName = "";
         let displayedGroupComments = [];
         let displayedCommentsKey = "";
+        let replyingToCommentId = null;
+        let editingCommentId = null;
+        let editingCommentDraft = "";
         let commentRequestToken = 0;
         let commentRefreshTimer = null;
 
@@ -315,9 +321,29 @@ window.dataLayer = window.dataLayer || [];
                 showGalleryCommentState("No comments yet. Be the first to share a thought.");
                 return;
             }
+
+            const commentsByParent = new Map();
+            const commentIds = new Set(comments.map(comment => comment.id));
             for (const comment of comments) {
+                if (!comment.parent_id || !commentIds.has(comment.parent_id)) continue;
+                const replies = commentsByParent.get(comment.parent_id) || [];
+                replies.push(comment);
+                commentsByParent.set(comment.parent_id, replies);
+            }
+
+            function makeAction(label, action, commentId) {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.dataset.commentAction = action;
+                button.dataset.commentId = commentId;
+                button.textContent = label;
+                return button;
+            }
+
+            function makeComment(comment) {
                 const article = document.createElement("article");
                 article.className = "gallery-comment-item";
+                article.dataset.commentId = comment.id;
                 const heading = document.createElement("div");
                 const author = document.createElement("strong");
                 author.textContent = comment.author_name || "Member";
@@ -331,12 +357,86 @@ window.dataLayer = window.dataLayer || [];
                         heading.append(time);
                     }
                 }
-                const text = document.createElement("p");
-                text.textContent = comment.comment_text || "";
-                article.append(heading, text);
-                galleryCommentList.append(article);
+                if (comment.updated_at) {
+                    const edited = document.createElement("span");
+                    edited.className = "gallery-comment-edited";
+                    edited.textContent = "(edited)";
+                    heading.append(edited);
+                }
+                article.append(heading);
+
+                if (editingCommentId === comment.id && comment.is_owner) {
+                    const editor = document.createElement("div");
+                    editor.className = "gallery-comment-edit";
+                    const textarea = document.createElement("textarea");
+                    textarea.className = "gallery-comment-edit-input";
+                    textarea.maxLength = 1000;
+                    textarea.value = editingCommentDraft;
+                    textarea.setAttribute("aria-label", "Edit your comment");
+                    const actions = document.createElement("div");
+                    actions.className = "gallery-comment-edit-actions";
+                    const save = makeAction("Save", "save-edit", comment.id);
+                    save.className = "gallery-comment-save";
+                    const cancel = makeAction("Cancel", "cancel-edit", comment.id);
+                    cancel.className = "gallery-comment-cancel-edit";
+                    actions.append(save, cancel);
+                    editor.append(textarea, actions);
+                    article.append(editor);
+                } else {
+                    const text = document.createElement("p");
+                    text.textContent = comment.comment_text || "";
+                    article.append(text);
+                    const actions = document.createElement("div");
+                    actions.className = "gallery-comment-actions";
+                    actions.append(makeAction("Reply", "reply", comment.id));
+                    if (comment.is_owner === true) {
+                        actions.append(makeAction("Edit", "edit", comment.id));
+                        actions.append(makeAction("Delete", "delete", comment.id));
+                    }
+                    article.append(actions);
+                }
+
+                const replies = commentsByParent.get(comment.id) || [];
+                if (replies.length) {
+                    const replyList = document.createElement("div");
+                    replyList.className = "gallery-comment-replies";
+                    for (const reply of replies) replyList.append(makeComment(reply));
+                    article.append(replyList);
+                }
+                return article;
+            }
+
+            for (const comment of comments) {
+                if (comment.parent_id && commentIds.has(comment.parent_id)) continue;
+                galleryCommentList.append(makeComment(comment));
             }
             galleryCommentList.scrollTop = galleryCommentList.scrollHeight;
+        }
+
+        function setGalleryCommentReply(comment) {
+            replyingToCommentId = comment.id;
+            galleryCommentReplyAuthor.textContent = comment.author_name || "Member";
+            galleryCommentReplyBanner.hidden = false;
+            galleryCommentText.placeholder = `Reply to ${comment.author_name || "Member"}...`;
+            galleryCommentText.focus({ preventScroll: true });
+        }
+
+        function cancelGalleryCommentReply() {
+            replyingToCommentId = null;
+            galleryCommentReplyAuthor.textContent = "";
+            galleryCommentReplyBanner.hidden = true;
+            galleryCommentText.placeholder = "Write a comment...";
+        }
+
+        async function mutateGalleryComment(method, commentId, values = {}) {
+            const response = await fetch(window.getApiUrl("/.netlify/functions/gallery-comment"), {
+                method,
+                headers: likeRequestHeaders(),
+                body: JSON.stringify({ commentId, ...values })
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) throw window.dtfResponseError?.(result.error || "Could not update this comment.", response) || new Error("Could not update this comment.");
+            return result;
         }
 
         async function loadCommentsForCurrentGroup(showLoading = false) {
@@ -357,9 +457,16 @@ window.dataLayer = window.dataLayer || [];
                 if (requestToken !== commentRequestToken || groupLikeKey(currentGroupTitle) !== key) return;
                 displayedCommentsKey = key;
                 displayedGroupComments = Array.isArray(result.comments) ? result.comments : [];
+                if (editingCommentId && !displayedGroupComments.some(comment => comment.id === editingCommentId && comment.is_owner)) {
+                    editingCommentId = null;
+                    editingCommentDraft = "";
+                }
+                if (replyingToCommentId && !displayedGroupComments.some(comment => comment.id === replyingToCommentId)) {
+                    cancelGalleryCommentReply();
+                }
                 groupCommentCounts.set(key, Math.max(0, Number(result.comment_count) || 0));
                 paintGroupCommentButton(title);
-                if (!galleryCommentDrawer.hidden) renderGalleryComments(displayedGroupComments);
+                if (!galleryCommentDrawer.hidden && !editingCommentId) renderGalleryComments(displayedGroupComments);
             } catch (error) {
                 if (requestToken === commentRequestToken && !galleryCommentDrawer.hidden) {
                     showGalleryCommentState("Comments could not be loaded. Please try again.");
@@ -375,7 +482,7 @@ window.dataLayer = window.dataLayer || [];
             void loadCommentsForCurrentGroup(true);
             if (commentRefreshTimer) window.clearInterval(commentRefreshTimer);
             commentRefreshTimer = window.setInterval(() => {
-                if (!galleryCommentDrawer.hidden && !document.hidden) void loadCommentsForCurrentGroup(false);
+                if (!galleryCommentDrawer.hidden && !document.hidden && !editingCommentId) void loadCommentsForCurrentGroup(false);
             }, 15000);
         }
 
@@ -391,6 +498,7 @@ window.dataLayer = window.dataLayer || [];
             event.preventDefault();
             const title = currentGroupTitle;
             const commentText = galleryCommentText.value.trim();
+            const parentId = replyingToCommentId;
             if (!title || !commentText || sendGalleryCommentButton.disabled) return;
             sendGalleryCommentButton.disabled = true;
             try {
@@ -400,27 +508,112 @@ window.dataLayer = window.dataLayer || [];
                     body: JSON.stringify({
                         groupTitle: title,
                         authorName: galleryCommentAuthor.value.trim(),
-                        commentText
+                        commentText,
+                        parent_id: parentId
                     })
                 });
                 const result = await response.json().catch(() => ({}));
                 if (!response.ok) throw window.dtfResponseError?.(result.error || "Could not send this comment.", response) || new Error("Could not send this comment.");
                 const key = groupLikeKey(title);
-                const count = Number.isFinite(Number(result.comment_count))
+                const count = result.comment_count !== null && result.comment_count !== undefined && Number.isFinite(Number(result.comment_count))
                     ? Math.max(0, Number(result.comment_count))
                     : (groupCommentCounts.get(key) || 0) + 1;
                 groupCommentCounts.set(key, count);
-                paintGroupCommentButton(title);
+                const isStillCurrentGroup = groupLikeKey(currentGroupTitle) === key;
+                if (isStillCurrentGroup) paintGroupCommentButton(title);
                 if (displayedCommentsKey === key && result.comment) {
                     displayedGroupComments = [...displayedGroupComments, result.comment];
                     renderGalleryComments(displayedGroupComments);
                 }
-                galleryCommentText.value = "";
+                if (isStillCurrentGroup && replyingToCommentId === parentId) cancelGalleryCommentReply();
+                if (isStillCurrentGroup && galleryCommentText.value.trim() === commentText) galleryCommentText.value = "";
                 void loadCommentsForCurrentGroup(false);
             } catch (error) {
                 showMessage(window.formatFriendlyError?.(error) || "Could not send this comment. Please try again.", "error");
             } finally {
                 sendGalleryCommentButton.disabled = false;
+            }
+        });
+
+        cancelGalleryCommentReplyButton.addEventListener("click", cancelGalleryCommentReply);
+        galleryCommentList.addEventListener("input", event => {
+            if (event.target instanceof Element && event.target.matches(".gallery-comment-edit-input")) {
+                editingCommentDraft = event.target.value;
+            }
+        });
+        galleryCommentList.addEventListener("click", async event => {
+            if (!(event.target instanceof Element)) return;
+            const button = event.target.closest("[data-comment-action]");
+            if (!button) return;
+            const action = button.dataset.commentAction;
+            const commentId = button.dataset.commentId;
+            const comment = displayedGroupComments.find(item => item.id === commentId);
+            if (!comment) return;
+
+            if (action === "reply") {
+                setGalleryCommentReply(comment);
+                return;
+            }
+            if (action === "edit" && comment.is_owner === true) {
+                editingCommentId = comment.id;
+                editingCommentDraft = comment.comment_text || "";
+                renderGalleryComments(displayedGroupComments);
+                galleryCommentList.querySelector(".gallery-comment-edit-input")?.focus({ preventScroll: true });
+                return;
+            }
+            if (action === "cancel-edit") {
+                editingCommentId = null;
+                editingCommentDraft = "";
+                renderGalleryComments(displayedGroupComments);
+                return;
+            }
+
+            if (action === "save-edit" && comment.is_owner === true) {
+                const editedGroupTitle = comment.group_title;
+                const editedGroupKey = groupLikeKey(editedGroupTitle);
+                const text = galleryCommentList.querySelector(`[data-comment-id="${CSS.escape(commentId)}"] .gallery-comment-edit-input`)?.value.trim() || "";
+                if (!text) {
+                    showMessage("Write a comment before saving.", "error");
+                    return;
+                }
+                button.disabled = true;
+                try {
+                    const result = await mutateGalleryComment("PATCH", commentId, { commentText: text });
+                    editingCommentId = null;
+                    editingCommentDraft = "";
+                    if (result.comment_count !== null && result.comment_count !== undefined) {
+                        groupCommentCounts.set(editedGroupKey, Number(result.comment_count) || 0);
+                        if (groupLikeKey(currentGroupTitle) === editedGroupKey) paintGroupCommentButton(editedGroupTitle);
+                    }
+                    if (groupLikeKey(currentGroupTitle) === editedGroupKey) await loadCommentsForCurrentGroup(false);
+                    else void loadGroupCommentCounts();
+                } catch (error) {
+                    showMessage(window.formatFriendlyError?.(error) || "Could not edit this comment. Please try again.", "error");
+                    button.disabled = false;
+                }
+                return;
+            }
+
+            if (action === "delete" && comment.is_owner === true) {
+                if (!window.confirm("Delete this comment and its replies?")) return;
+                const deletedGroupTitle = comment.group_title;
+                const deletedGroupKey = groupLikeKey(deletedGroupTitle);
+                button.disabled = true;
+                try {
+                    const result = await mutateGalleryComment("DELETE", commentId);
+                    editingCommentId = null;
+                    editingCommentDraft = "";
+                    if (replyingToCommentId === commentId) cancelGalleryCommentReply();
+                    if (result.comment_count !== null && result.comment_count !== undefined) {
+                        groupCommentCounts.set(deletedGroupKey, Number(result.comment_count) || 0);
+                        if (groupLikeKey(currentGroupTitle) === deletedGroupKey) paintGroupCommentButton(deletedGroupTitle);
+                    }
+                    if (groupLikeKey(currentGroupTitle) === deletedGroupKey) await loadCommentsForCurrentGroup(false);
+                    else void loadGroupCommentCounts();
+                } catch (error) {
+                    showMessage(window.formatFriendlyError?.(error) || "Could not delete this comment. Please try again.", "error");
+                    button.disabled = false;
+                }
             }
         });
 
@@ -2296,6 +2489,37 @@ window.dataLayer = window.dataLayer || [];
             return viewerMediaType === "videos" ? videoItems : displayedGalleryItems;
         }
 
+        async function startViewerVideo(loadToken) {
+            if (loadToken !== viewerLoadToken || zoomedVideo.hidden) return;
+            zoomedVideo.autoplay = true;
+            zoomedVideo.playsInline = true;
+            zoomedVideo.muted = false;
+            videoUnmuteButton.hidden = true;
+            try {
+                await zoomedVideo.play();
+            } catch {
+                if (loadToken !== viewerLoadToken) return;
+                zoomedVideo.muted = true;
+                videoUnmuteButton.textContent = "🔊 Tap to unmute";
+                videoUnmuteButton.hidden = false;
+                try {
+                    await zoomedVideo.play();
+                } catch {
+                    if (loadToken === viewerLoadToken) videoUnmuteButton.textContent = "▶ Tap to play";
+                }
+            }
+            if (loadToken !== viewerLoadToken) {
+                zoomedVideo.pause();
+                return;
+            }
+            if (zoomedVideo.muted) {
+                videoUnmuteButton.textContent = "🔊 Tap to unmute";
+                videoUnmuteButton.hidden = false;
+            } else {
+                videoUnmuteButton.hidden = true;
+            }
+        }
+
         function showCurrentMedia() {
             const items = getViewerItems();
             if (!items.length) {
@@ -2309,11 +2533,23 @@ window.dataLayer = window.dataLayer || [];
             const loadToken = ++viewerLoadToken;
             currentViewerItem = item;
             currentGroupTitle = String(item.group_title || "Untitled uploads").trim() || "Untitled uploads";
+            const currentCommentKey = groupLikeKey(currentGroupTitle);
+            if (displayedCommentsKey && displayedCommentsKey !== currentCommentKey) {
+                cancelGalleryCommentReply();
+                editingCommentId = null;
+                editingCommentDraft = "";
+            }
             paintGroupLikeButton(modalGroupLikeButton, currentGroupTitle);
+            paintGroupCommentButton(currentGroupTitle);
+            galleryCommentGroupTitle.textContent = currentGroupTitle;
+            if (!galleryCommentDrawer.hidden) void loadCommentsForCurrentGroup(true);
 
             zoomedVideo.pause();
             zoomedVideo.removeAttribute("src");
             zoomedVideo.load();
+            zoomedVideo.autoplay = isVideo;
+            zoomedVideo.playsInline = true;
+            videoUnmuteButton.hidden = true;
             zoomedImage.hidden = isVideo;
             zoomedVideo.hidden = !isVideo;
             downloadImageButton.hidden = false;
@@ -2340,6 +2576,7 @@ window.dataLayer = window.dataLayer || [];
                 zoomedVideo.src = url;
                 zoomedVideo.title = mediaCaption.textContent;
                 zoomedVideo.load();
+                void startViewerVideo(loadToken);
             }).catch(error => {
                 if (loadToken === viewerLoadToken) {
                     console.error("Could not load video preview:", error);
@@ -2350,8 +2587,8 @@ window.dataLayer = window.dataLayer || [];
 
         function syncModalActionRailOrder(isReelsViewer) {
             const buttons = isReelsViewer
-                ? [downloadImageButton, modalGroupLikeButton]
-                : [modalGroupLikeButton, downloadImageButton];
+                ? [downloadImageButton, modalGroupLikeButton, modalGroupCommentsButton]
+                : [modalGroupLikeButton, modalGroupCommentsButton, downloadImageButton];
             buttons.forEach(button => modalActionRail.append(button));
         }
 
@@ -2384,6 +2621,38 @@ window.dataLayer = window.dataLayer || [];
             event.preventDefault();
             event.stopPropagation();
             if (currentGroupTitle) void toggleGroupLike(currentGroupTitle);
+        });
+
+        modalGroupCommentsButton.addEventListener("click", event => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (galleryCommentDrawer.hidden) openGalleryComments();
+            else closeGalleryComments();
+        });
+        closeGalleryCommentsButton.addEventListener("click", closeGalleryComments);
+
+        videoUnmuteButton.addEventListener("click", async () => {
+            if (zoomedVideo.hidden) return;
+            videoUnmuteButton.disabled = true;
+            try {
+                if (zoomedVideo.paused) {
+                    zoomedVideo.muted = false;
+                    try {
+                        await zoomedVideo.play();
+                    } catch {
+                        zoomedVideo.muted = true;
+                        await zoomedVideo.play();
+                    }
+                } else {
+                    zoomedVideo.muted = false;
+                }
+                videoUnmuteButton.hidden = zoomedVideo.muted;
+            } catch {
+                videoUnmuteButton.textContent = "▶ Tap to play";
+                videoUnmuteButton.hidden = false;
+            } finally {
+                videoUnmuteButton.disabled = false;
+            }
         });
 
         downloadImageButton.addEventListener("click", async () => {
@@ -2430,8 +2699,11 @@ window.dataLayer = window.dataLayer || [];
         function closeImage() {
             viewerLoadToken++;
             zoomedVideo.pause();
+            zoomedVideo.autoplay = false;
             zoomedVideo.removeAttribute("src");
             zoomedVideo.load();
+            videoUnmuteButton.hidden = true;
+            closeGalleryComments();
             imageModal.classList.add("hidden");
             imageModal.classList.remove("is-reels-viewer");
             zoomedImage.removeAttribute("src");
@@ -2445,7 +2717,7 @@ window.dataLayer = window.dataLayer || [];
         nextMediaButton.addEventListener("click", () => moveMedia(1));
 
         modalViewer.addEventListener("pointerdown", event => {
-            if (event.pointerType === "touch" && imageModal.classList.contains("is-reels-viewer") && !event.target.closest(".modal-action-rail")) {
+            if (event.pointerType === "touch" && imageModal.classList.contains("is-reels-viewer") && !event.target.closest(".modal-action-rail, .video-unmute-button")) {
                 swipeStart = { x: event.clientX, y: event.clientY };
             }
         });
@@ -2471,7 +2743,8 @@ window.dataLayer = window.dataLayer || [];
         document.addEventListener("keydown", event => {
             if (imageModal.classList.contains("hidden")) return;
             if (event.key === "Escape") {
-                closeImage();
+                if (!galleryCommentDrawer.hidden) closeGalleryComments();
+                else closeImage();
             } else if (event.key === "ArrowLeft") {
                 event.preventDefault();
                 moveMedia(-1);
@@ -2493,6 +2766,7 @@ window.dataLayer = window.dataLayer || [];
                 return;
             }
             void loadGroupLikes();
+            void loadGroupCommentCounts();
             if (photoBatchBusy) return;
             void processPhotoQueue(true).catch(error => {
                 console.error("Could not resume pending photo uploads:", error);
@@ -2531,8 +2805,10 @@ window.dataLayer = window.dataLayer || [];
 
         loadUserStatus();
         void loadGroupLikes();
+        void loadGroupCommentCounts();
         window.setInterval(() => {
             if (!document.hidden && pendingGroupLikes.size === 0) void loadGroupLikes();
+            if (!document.hidden) void loadGroupCommentCounts();
         }, 30000);
         void updatePhotoQueueActions().catch(error => console.warn("Could not read failed photo uploads:", error));
         void loadPhotos().then(() => processPhotoQueue(true)).catch(error => {

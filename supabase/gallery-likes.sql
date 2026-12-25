@@ -14,6 +14,25 @@ create table if not exists public.gallery_group_likes (
     unique (group_title, device_id)
 );
 
+-- Older installs may have created device_id as text. Browser device IDs are
+-- UUIDs, so normalize that column before installing the UUID RPC signatures.
+do $$
+declare
+  current_device_id_type text;
+begin
+  select udt_name into current_device_id_type
+  from information_schema.columns
+  where table_schema = 'public'
+    and table_name = 'gallery_group_likes'
+    and column_name = 'device_id';
+
+  if current_device_id_type is not null and current_device_id_type <> 'uuid' then
+    alter table public.gallery_group_likes
+      alter column device_id type uuid using device_id::uuid;
+  end if;
+end;
+$$;
+
 create index if not exists gallery_group_likes_group_created_at_idx
   on public.gallery_group_likes (group_title, created_at desc);
 
@@ -54,6 +73,10 @@ create policy "Service role manages site activity logs"
   using (true)
   with check (true);
 
+-- Remove legacy text overloads so PostgREST resolves calls to the UUID version.
+drop function if exists public.gallery_group_like_summary(text);
+drop function if exists public.toggle_gallery_group_like(text, text);
+
 create or replace function public.gallery_group_like_summary(p_device_id uuid)
 returns table(group_title text, like_count bigint, liked_by_device boolean)
 language sql
@@ -81,6 +104,7 @@ security definer
 set search_path = pg_catalog, public
 set row_security = off
 as $$
+#variable_conflict use_column
 declare
   clean_title text := lower(btrim(p_group_title));
   now_liked boolean;
@@ -105,7 +129,7 @@ begin
   else
     insert into public.gallery_group_likes (group_title, device_id)
     values (clean_title, p_device_id)
-    on conflict (group_title, device_id) do nothing;
+    on conflict on constraint gallery_group_likes_group_device_unique do nothing;
     get diagnostics changed_rows = row_count;
     now_liked := changed_rows > 0;
   end if;

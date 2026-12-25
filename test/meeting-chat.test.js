@@ -54,7 +54,7 @@ test.afterEach(() => {
   }
 });
 
-test('meeting chat send validates device, pause state, and message length, then uses the registered name', async () => {
+test('meeting chat send validates device, pause state, and message length, then uses the joined display name', async () => {
   let inserted;
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
@@ -67,17 +67,20 @@ test('meeting chat send validates device, pause state, and message length, then 
     throw new Error(`Unexpected request ${init.method || 'GET'} ${url}`);
   };
 
-  const request = chatRequest({ action: 'send', message: '  Hello everyone  ', role: 'umufamiliye', deviceId, deviceToken: deviceToken() });
+  const request = chatRequest({ action: 'send', message: '  Hello everyone  ', role: 'umufamiliye', displayName: 'severien', deviceId, deviceToken: deviceToken() });
   const sent = await meetingChat(request);
   const sentBody = await sent.json();
   assert.equal(sent.status, 201);
-  assert.equal(inserted.sender_name, 'Registry Name');
+  assert.equal(inserted.sender_name, 'severien');
   assert.equal(inserted.sender_role, 'umufamiliye');
   assert.equal(inserted.message, 'Hello everyone');
   assert.equal(sentBody.message.id, messageIdOne);
 
   const overlong = await meetingChat(chatRequest({ action: 'send', message: 'x'.repeat(501), role: 'umufamiliye', deviceId, deviceToken: deviceToken() }));
   assert.equal(overlong.status, 400);
+
+  await meetingChat(chatRequest({ action: 'send', message: 'No display name', role: 'umufamiliye', displayName: ' ', deviceId, deviceToken: deviceToken() }));
+  assert.equal(inserted.sender_name, 'Visitor');
 });
 
 test('meeting chat rejects blocked and meeting-banned devices before insert', async () => {
@@ -206,6 +209,11 @@ test('meeting UI swaps join form for safe inline chat and manager console expose
   assert.match(meeting, /text.textContent = message.message/);
   assert.match(meeting, /event: 'INSERT', schema: 'public', table: 'meeting_chat_messages'/);
   assert.match(meeting, /event: 'DELETE', schema: 'public', table: 'meeting_chat_messages'/);
+  assert.match(meeting, /class="stage-hud-tab is-active" role="tab" aria-selected="true" aria-controls="hudActivityPanel" data-hud-tab="activity">Activity Console/);
+  assert.match(meeting, /\.room\.is-live \.chat-messages\s*\{[^}]*max-height: 120px;[^}]*overflow-y: auto;[^}]*-webkit-overflow-scrolling: touch;[^}]*pointer-events: auto;/);
+  assert.match(meeting, /\.room\.is-live \.chat-compose\s*\{[^}]*pointer-events: auto/);
+  assert.match(meeting, /if \(name === 'chat'\)\s*\{\s*requestAnimationFrame\(\(\) => \{\s*chatMessagesEl\.scrollTop = chatMessagesEl\.scrollHeight;/);
+  assert.match(meeting, /displayName: room\?\.localParticipant\?\.name \|\| nameInput\.value\.trim\(\)/);
   assert.match(managerPage, /Clear Meeting Chat/);
   assert.match(managerPage, /action: "clear", sessionToken: managerSessionToken/);
   assert.match(managerPage, /confirm\("Clear the live meeting chat for everyone\?/);

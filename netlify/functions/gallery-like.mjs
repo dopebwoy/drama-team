@@ -12,7 +12,9 @@ export default async function handler(request) {
   }
   if (gate.error) return gate.error;
   const { cfg, deviceId } = gate;
-  if (!deviceId) return json({ error: 'A registered device is required.' }, 401);
+  if (typeof deviceId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(deviceId)) {
+    return json({ error: 'A registered device is required.' }, 401);
+  }
 
   try {
     if (request.method === 'GET') {
@@ -61,7 +63,11 @@ export default async function handler(request) {
       like_count: Number(state.like_count) || 0
     });
   } catch (error) {
-    console.error('Gallery group reaction failed:', error);
-    return json({ error: 'Could not update gallery reactions. Please try again later.' }, 502);
+    const detail = typeof error?.message === 'string' ? error.message.trim().slice(0, 300) : '';
+    console.error('Gallery group reaction failed:', error?.stack || error);
+    return json({
+      error: 'Could not update gallery reactions. Please try again later.',
+      ...(process.env.DTM_LOCAL_DEV === 'true' && detail ? { detail } : {})
+    }, 502);
   }
 }

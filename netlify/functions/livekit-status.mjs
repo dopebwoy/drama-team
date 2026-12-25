@@ -35,7 +35,7 @@ export default async function handler(request) {
     const participants = rooms.length ? await livekit.listParticipants(roomName) : [];
     const participantCount = participants.length;
     const active = participantCount > 0;
-    const meetingPause = await readMeetingPauseState();
+    const meetingPause = await readMeetingPauseState(request);
     const cfg = config(request);
     const rows = await db(cfg, 'site_settings', `select=value&key=eq.${SCHEDULE_KEY}&limit=1`);
     const scheduleRow = rows?.[0] || null;

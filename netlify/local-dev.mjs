@@ -4,6 +4,7 @@ const LOCAL_ORIGINS = new Set([
   'http://127.0.0.1:8888',
   'http://localhost:8888'
 ]);
+const LOCAL_PROXY_UPSTREAM_TIMEOUT_MS = 25_000;
 
 function isLoopback(hostname) {
   return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]' || hostname === '::1';
@@ -26,12 +27,7 @@ export function upstreamProxyTimeoutMs(request) {
   let loopbackRequest = false;
   try { loopbackRequest = isLoopback(new URL(request?.url).hostname); } catch {}
   const local = process.env.NODE_ENV !== 'production' || isLocalDevRuntime() || loopbackRequest;
-  return local ? 15_000 : 0;
-}
-
-export function upstreamProxyTimeoutSignal(request) {
-  const timeout = upstreamProxyTimeoutMs(request);
-  return timeout ? AbortSignal.timeout(timeout) : undefined;
+  return local ? LOCAL_PROXY_UPSTREAM_TIMEOUT_MS : 0;
 }
 
 function allowedLocalOrigin(request) {

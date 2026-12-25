@@ -11,6 +11,10 @@
   --dtf-muted: #b5c5b9;
 }
 
+html:not([data-dtf-theme="light"]) {
+  color-scheme: dark;
+}
+
 html[data-dtf-theme="dark"] {
   color-scheme: dark;
   --green-accent: #22c55e !important;

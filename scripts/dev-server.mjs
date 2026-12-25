@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getGlobalDispatcher, ProxyAgent, setGlobalDispatcher } from 'undici';
+import { fetch as undiciFetch, getGlobalDispatcher, ProxyAgent, Request as UndiciRequest, setGlobalDispatcher } from 'undici';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 try {
@@ -50,8 +50,11 @@ function activeWindowsProxy() {
 
 const proxyEnvironment = ['HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy']
   .find(name => normalizeProxyUrl(process.env[name]));
-const proxyDisabled = process.env.DTF_NO_PROXY?.trim() === '1' || process.env.NO_PROXY?.trim() === '*';
-const proxyUrl = proxyDisabled
+function noProxyRequested() {
+  return process.env.DTF_NO_PROXY?.trim() === '1' || process.env.NO_PROXY?.trim() === '*';
+}
+const proxyDisabledAtStartup = noProxyRequested();
+const proxyUrl = proxyDisabledAtStartup
   ? ''
   : normalizeProxyUrl(process.env[proxyEnvironment]) || activeWindowsProxy();
 process.env.DTM_PROXY_ACTIVE = proxyUrl ? 'true' : 'false';
@@ -60,49 +63,110 @@ if (proxyUrl) {
   const directDispatcher = getGlobalDispatcher();
   const proxyDispatcher = new ProxyAgent({ uri: proxyUrl, connect: { timeout: 20_000 } });
   setGlobalDispatcher(proxyDispatcher);
-  const nativeFetch = globalThis.fetch.bind(globalThis);
-  const retryableProxyErrorCodes = new Set([
-    'UND_ERR_CONNECT_TIMEOUT',
-    'ECONNREFUSED',
-    'ECONNRESET'
-  ]);
-  function proxyErrorCode(error) {
+  const nativeFetch = undiciFetch;
+  const directRetryTimeoutMs = 25_000;
+  function makeUndiciRequest(input, init = {}) {
+    const { dispatcher: ignoredDispatcher, ...fetchInit } = init || {};
+    const cleanInit = Object.fromEntries(Object.entries(fetchInit).filter(([, value]) => value !== undefined));
+    if (input instanceof UndiciRequest) return new UndiciRequest(input, cleanInit);
+    if (globalThis.Request && input instanceof globalThis.Request) {
+      const requestInit = {
+        method: input.method,
+        headers: input.headers,
+        signal: input.signal,
+        redirect: input.redirect,
+        credentials: input.credentials,
+        cache: input.cache,
+        mode: input.mode,
+        referrer: input.referrer,
+        referrerPolicy: input.referrerPolicy,
+        integrity: input.integrity,
+        keepalive: input.keepalive,
+        ...(input.body ? { body: input.body, duplex: 'half' } : {}),
+        ...cleanInit
+      };
+      return new UndiciRequest(input.url, requestInit);
+    }
+    return new UndiciRequest(input, cleanInit);
+  }
+  function findProxyError(error, matches) {
     const pending = [error];
     const visited = new Set();
     while (pending.length) {
       const current = pending.pop();
       if (!current || (typeof current !== 'object' && typeof current !== 'function') || visited.has(current)) continue;
       visited.add(current);
-      if (retryableProxyErrorCodes.has(current.code)) return current.code;
-      if (current.name === 'TimeoutError') return 'TimeoutError';
+      if (matches(current)) return current;
       if (current.cause) pending.push(current.cause);
       if (Array.isArray(current.errors)) pending.push(...current.errors);
     }
-    return '';
+    return null;
+  }
+  function isProxySocketError(error) {
+    return Boolean(findProxyError(error, current => {
+      if (current.name === 'AbortError') return false;
+      if (current.name === 'TimeoutError' || current.syscall || current.address || current.port) return true;
+      if (typeof current.code === 'string' && /^(?:UND_ERR_|ECONN|EHOST|ENET|ENOT|EAI_|EPIPE|ETIMEDOUT|ERR_SOCKET|ERR_TLS|ERR_SSL|ERR_HTTP2|CERT_|DEPTH_|UNABLE_TO_)/i.test(current.code)) return true;
+      return typeof current.message === 'string' && /proxy|socket|network|fetch failed|connection (?:refused|reset|timed out)|tls handshake/i.test(current.message);
+    }));
+  }
+  function isProxySocketReset(error) {
+    return Boolean(findProxyError(error, current => current.code === 'ECONNRESET' || current.code === 'UND_ERR_SOCKET'));
+  }
+  function logProxyFailure(error, hostname) {
+    const cause = error?.cause ?? error;
+    console.error(`Proxied fetch to ${hostname || 'the remote host'} failed:`, {
+      cause: {
+        code: cause?.code ?? null,
+        syscall: cause?.syscall ?? null,
+        address: cause?.address ?? null,
+        port: cause?.port ?? null,
+        message: cause?.message ?? error?.message ?? null
+      }
+    });
   }
   globalThis.fetch = async (input, init) => {
-    const inputUrl = input instanceof Request ? input.url : String(input);
+    const request = makeUndiciRequest(input, init);
+    const inputUrl = request.url;
     let hostname = '';
     try { hostname = new URL(inputUrl).hostname; } catch { /* Keep normal fetch behavior for invalid/relative input. */ }
     if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]') {
-      return nativeFetch(input, { ...(init || {}), dispatcher: directDispatcher });
+      return nativeFetch(request, { dispatcher: init?.dispatcher || directDispatcher });
     }
 
-    const request = new Request(input, init);
     const retryRequest = request.clone();
-    const dispatcher = init?.dispatcher || proxyDispatcher;
+    const directRetryRequest = request.clone();
+    const dispatcher = init?.dispatcher || (noProxyRequested() ? directDispatcher : proxyDispatcher);
     try {
       return await nativeFetch(request, { dispatcher });
     } catch (error) {
-      const code = proxyErrorCode(error);
-      if (dispatcher !== proxyDispatcher || !code) throw error;
-      console.warn(`Outbound proxy request to ${hostname || 'the remote host'} failed (${code}); retrying once without the proxy.`);
-      return nativeFetch(retryRequest, { dispatcher: directDispatcher });
+      if (dispatcher !== proxyDispatcher) throw error;
+      logProxyFailure(error, hostname);
+      if (noProxyRequested() || !isProxySocketError(error)) throw error;
+
+      let fallbackError = error;
+      if (isProxySocketReset(error)) {
+        console.warn(`Proxy socket reset for ${hostname || 'the remote host'}; retrying once through the proxy first.`);
+        try {
+          return await nativeFetch(retryRequest, { dispatcher: proxyDispatcher });
+        } catch (retryError) {
+          fallbackError = retryError;
+          logProxyFailure(retryError, hostname);
+        }
+      }
+
+      if (noProxyRequested() || !isProxySocketError(fallbackError)) throw fallbackError;
+      console.warn(`Retrying request to ${hostname || 'the remote host'} once without the proxy.`);
+      const cause = fallbackError?.cause ?? fallbackError;
+      const directRequest = (fallbackError?.name === 'TimeoutError' || cause?.name === 'TimeoutError') && directRetryRequest.signal.aborted
+        ? new UndiciRequest(directRetryRequest, { signal: AbortSignal.timeout(directRetryTimeoutMs) })
+        : directRetryRequest;
+      return nativeFetch(directRequest, { dispatcher: directDispatcher });
     }
   };
   const proxyOrigin = new URL(proxyUrl).origin;
   console.log(`Using outbound proxy ${proxyOrigin}; localhost and 127.0.0.1 bypass it (${proxyEnvironment || 'Windows system proxy'}).`);
-} else if (proxyDisabled) {
+} else if (proxyDisabledAtStartup) {
   console.log('Outbound proxy disabled by DTF_NO_PROXY=1 or NO_PROXY=*; requests will connect directly.');
 }
 process.env.DTM_LOCAL_DEV = 'true';
@@ -174,7 +238,7 @@ function addFunctionCorsHeaders(request, headers) {
   return headers;
 }
 
-async function serveFunction(request, response, handler) {
+async function serveFunction(request, response, handler, functionName) {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
   let body = chunks.length ? Buffer.concat(chunks) : undefined;
@@ -206,7 +270,20 @@ async function serveFunction(request, response, handler) {
     headers,
     ...(body ? { body } : {})
   });
-  const webResponse = await handler(webRequest);
+  let webResponse;
+  try {
+    webResponse = await handler(webRequest);
+  } catch (error) {
+    const detail = typeof error?.message === 'string' ? error.message.trim().slice(0, 300) : '';
+    console.error(`Netlify function ${functionName} threw:`, error?.stack || error);
+    webResponse = new Response(JSON.stringify({
+      error: 'The local function request could not be completed.',
+      ...(detail ? { detail } : {})
+    }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }
+    });
+  }
   const responseHeaders = addFunctionCorsHeaders(request, new Headers(webResponse.headers));
   response.writeHead(webResponse.status, Object.fromEntries(responseHeaders.entries()));
   response.end(Buffer.from(await webResponse.arrayBuffer()));
@@ -234,7 +311,7 @@ const server = createServer(async (request, response) => {
     if (functionName && functionRoutes.has(functionName)) {
       // Import functions only after .env has populated process.env above.
       const functionModule = await import(`../netlify/functions/${functionName}.mjs`);
-      await serveFunction(request, response, functionModule.default);
+      await serveFunction(request, response, functionModule.default, functionName);
       return;
     }
     if (request.method !== 'GET' && request.method !== 'HEAD') {

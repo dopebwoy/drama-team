@@ -20,7 +20,7 @@
   let theme = 'dark';
   try {
     const saved = localStorage.getItem(key);
-    if (saved === 'light' || saved === 'dark') theme = saved;
+    if (saved === 'light') theme = 'light';
   } catch { /* Keep the default dark theme when storage is unavailable. */ }
 
   const applyTheme = (value, persist = true) => {

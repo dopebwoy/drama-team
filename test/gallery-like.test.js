@@ -94,8 +94,23 @@ test('gallery-like POST verifies the device and returns the atomic toggle result
 test('gallery likes migration enforces one reaction per device and uses the shared activity log schema', async () => {
   const sql = await readFile(new URL('../supabase/gallery-likes.sql', import.meta.url), 'utf8');
   assert.match(sql, /unique\s*\(group_title,\s*device_id\)/i);
+  assert.match(sql, /alter column device_id type uuid using device_id::uuid/i);
+  assert.match(sql, /drop function if exists public\.toggle_gallery_group_like\(text,\s*text\)/i);
+  assert.match(sql, /#variable_conflict use_column/i);
+  assert.match(sql, /on conflict on constraint gallery_group_likes_group_device_unique/i);
   assert.match(sql, /alter table public\.gallery_group_likes enable row level security/i);
   assert.match(sql, /create or replace function public\.toggle_gallery_group_like/i);
   assert.match(sql, /create table if not exists public\.site_activity_logs/i);
   assert.doesNotMatch(sql, /insert into public\.site_activity_log\s*\(/i);
+});
+
+test('gallery-like seed normalizes existing group titles and safely skips seeded groups', async () => {
+  const sql = await readFile(new URL('../supabase/seed-gallery-likes.sql', import.meta.url), 'utf8');
+  assert.match(sql, /lower\(btrim\(photos\.group_title\)\)/i);
+  assert.match(sql, /lower\(btrim\(videos\.group_title\)\)/i);
+  assert.match(sql, /left join public\.gallery_group_likes as likes[\s\S]*?having count\(likes\.id\) < 10/i);
+  assert.match(sql, /12 \+ floor\(random\(\) \* 17\)/i);
+  assert.match(sql, /cross join lateral generate_series\(1, seeds\.like_count\)/i);
+  assert.match(sql, /on conflict on constraint gallery_group_likes_group_device_unique do nothing/i);
+  assert.match(sql, /pg_advisory_xact_lock/i);
 });

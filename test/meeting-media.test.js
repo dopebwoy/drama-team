@@ -22,6 +22,39 @@ test('meeting starts with mic and camera off before showing controls, without re
   assert.match(html, /cameraButton\.addEventListener\('click', \(\) => toggleLocalMedia\('camera', cameraButton\)\)/);
 });
 
+test('meeting video tracks attach to autoplay inline elements and refresh when the spotlight changes', async () => {
+  const html = await readFile(path.join(projectRoot, 'meeting.html'), 'utf8');
+  assert.match(html, /RoomEvent\.TrackSubscribed, \(track, publication, participant\) => attachTrack\(track, participant, publication\)/);
+  assert.match(html, /RoomEvent\.LocalTrackPublished, \(publication, participant\) => \{\s*if \(publication\.track\) attachTrack\(publication\.track, participant, publication\);/);
+  assert.match(html, /element\.autoplay = true;\s*element\.playsInline = true;\s*element\.muted = participant\.isLocal === true;[\s\S]*?track\.attach\(element\)/);
+  assert.match(html, /featuredParticipantHost\.replaceChildren\(tile\);\s*refreshFeaturedVideoAttachments\(identity, tile\)/);
+  assert.match(html, /track\.attach\(video\);/);
+});
+
+test('camera selector prefers physical devices, persists explicit choices, and reports camera failures in activity', async () => {
+  const html = await readFile(path.join(projectRoot, 'meeting.html'), 'utf8');
+  assert.match(html, /<select id="cameraDeviceSelect" class="stage-camera-select" aria-label="Choose camera device"/);
+  assert.match(html, /mediaDevices\.enumerateDevices\(\)/);
+  assert.match(html, /virtualCamera = \/phone\\s\*link\|phone\|virtual\|droidcam/);
+  assert.match(html, /localStorage\.setItem\(cameraDeviceStorageKey, deviceId\)/);
+  assert.match(html, /participant\.setCameraEnabled\(enabled, enabled && selectedCameraDeviceId \? \{ deviceId: selectedCameraDeviceId \} : undefined\)/);
+  assert.match(html, /room\.switchActiveDevice\('videoinput', deviceId\)/);
+  assert.match(html, /function reportCameraFailure\(error, action = 'start'\)[\s\S]*?activateHudTab\('activity'\);\s*addMeetingMessage\(message\)/);
+  assert.match(html, /\.participant video\s*\{[^}]*position: absolute;[^}]*z-index: 0;[^}]*display: block;[^}]*width: 100%;[^}]*height: 100%;[^}]*object-fit: cover;/);
+  assert.match(html, /\.featured-participant-host > \.participant video\s*\{[^}]*display: block;[^}]*width: 100%;[^}]*height: 100%;[^}]*object-fit: cover;/);
+});
+
+test('mic, camera, and hand controls move into a transparent row under the featured name', async () => {
+  const html = await readFile(path.join(projectRoot, 'meeting.html'), 'utf8');
+  assert.match(html, /id="featuredQuickControls" class="featured-quick-controls"[^>]*hidden/);
+  assert.match(html, /featuredQuickControls\.replaceChildren\(micButton, cameraControlGroup, handButton\)/);
+  assert.match(html, /controls\.prepend\(micButton, cameraControlGroup, handButton\)/);
+  assert.match(html, /\.featured-quick-controls button\s*\{[^}]*padding: 4px 6px;[^}]*border: none;[^}]*background: transparent;[^}]*box-shadow: none;[^}]*opacity: \.7;/);
+  assert.match(html, /\.featured-quick-controls button\[data-enabled="true"\],[\s\S]*?\.featured-quick-controls button\[aria-pressed="true"\],[\s\S]*?\.featured-quick-controls button:hover,[\s\S]*?\.featured-quick-controls button:focus-visible \{ opacity: 1 \}/);
+  assert.match(html, /const actionLabel = isRaised \? 'Lower hand' : 'Raise hand'/);
+  assert.match(html, /html\[data-dtf-theme="light"\] \.room\.is-live \.featured-quick-controls button \{ border: none !important; background: transparent !important/);
+});
+
 test('spotlight controls are created only for a joined Umukomite spotlighting a remote participant', async () => {
   const html = await readFile(path.join(projectRoot, 'meeting.html'), 'utf8');
   assert.match(html, /joinedAsUmukomite = requestedRole === 'umukomite'/);
@@ -81,14 +114,11 @@ test('reaction picker broadcasts approved emojis with a cooldown and named float
   assert.match(html, /button\.dataset\.reaction = reaction/);
   assert.match(html, /button\.textContent = reaction/);
   assert.match(html, /reactionPicker\.append\(button\)/);
-  assert.ok(html.indexOf('id="reactionPickerWrap"') > html.indexOf('<div class="room">'));
-  assert.match(html, /class="reaction-picker" role="group" aria-label="Choose a meeting reaction" hidden><\/div>/);
+  assert.match(html, /id="hudReactionsPanel"[\s\S]*?id="reactionPicker" class="reaction-picker" role="group" aria-label="Choose a meeting reaction"><\/div>[\s\S]*?Your reaction floats across everyone/);
+  assert.doesNotMatch(html, /More reactions|reactionPickerButton|reactionPickerWrap|quickReactionBar/);
+  assert.match(html, /\.reaction-picker\s*\{[\s\S]*?display:\s*grid;[\s\S]*?grid-template-columns:\s*repeat\(auto-fill,[\s\S]*?max-height:\s*min\(34vh, 210px\);[\s\S]*?overflow-y:\s*auto;[\s\S]*?-webkit-overflow-scrolling:\s*touch;/);
   assert.match(html, /if \(participant\.isLocal\) tile\.classList\.add\('is-local-participant'\)/);
-  assert.match(html, /if \(participant\.isLocal && reactionPickerWrap\.parentElement !== tile\) tile\.append\(reactionPickerWrap\)/);
   assert.match(html, /if \(localTile && tile !== localTile\) participantsEl\.prepend\(localTile\)/);
-  assert.match(html, /position: fixed;[\s\S]*?max-height: min\(45vh, 300px\)/);
-  assert.match(html, /reactionPickerButton\.getBoundingClientRect\(\)/);
-  assert.match(html, /Math\.min\(trigger\.right - picker\.width, maxLeft\)/);
   assert.match(html, /type: 'reaction', identity: activeRoom\.localParticipant\.identity, emoji/);
   assert.match(html, /Date\.now\(\) < reactionCooldownUntil/);
   assert.match(html, /receivedAt - \(lastReactionReceivedAt\.get\(sender\.identity\) \|\| 0\) < reactionCooldownMs/);
@@ -119,10 +149,10 @@ test('meeting pause controls are server-authorized inside the local tile and loc
   assert.match(floatingMeeting, /meeting\.html/);
 });
 
-test('meeting controls use a compact three-column layout on phones while desktop sizing stays unchanged', async () => {
+test('bottom meeting controls keep a compact two-column phone layout', async () => {
   const html = await readFile(path.join(projectRoot, 'meeting.html'), 'utf8');
   assert.match(html, /\.join-form,\.controls \{ display:flex; gap:10px/);
-  assert.match(html, /@media\(max-width:640px\) \{\s*#roomControls:not\(\[hidden\]\) \{ display:grid; grid-template-columns:repeat\(3,minmax\(0,1fr\)\); gap:6px/);
+  assert.match(html, /@media\(max-width:640px\) \{\s*#roomControls:not\(\[hidden\]\) \{ display:grid; grid-template-columns:repeat\(2,minmax\(0,1fr\)\); gap:6px/);
   assert.match(html, /#roomControls > button \{ width:100%; min-width:0; min-height:42px; padding:6px 8px; border-radius:6px; font-size:12px/);
 });
 

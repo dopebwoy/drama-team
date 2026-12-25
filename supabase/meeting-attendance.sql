@@ -56,6 +56,7 @@ security definer
 set search_path = pg_catalog, public
 set row_security = off
 as $$
+#variable_conflict use_column
 declare
   active_session public.meeting_sessions%rowtype;
   active_attendance public.meeting_attendance%rowtype;
@@ -67,24 +68,27 @@ begin
   end if;
 
   perform pg_advisory_xact_lock(hashtextextended('dtf-meeting-attendance', 0));
-  update public.meeting_sessions set status = 'archived'
-    where status = 'completed';
-  select * into active_session from public.meeting_sessions where status = 'active' limit 1;
+  update public.meeting_sessions as sessions set status = 'archived'
+    where sessions.status = 'completed';
+  select sessions.* into active_session
+    from public.meeting_sessions as sessions
+    where sessions.status = 'active'
+    limit 1;
   if not found then
     insert into public.meeting_sessions (status) values ('active') returning * into active_session;
   end if;
 
-  select * into active_attendance
-    from public.meeting_attendance
-    where public.meeting_attendance.session_id = active_session.id
-      and public.meeting_attendance.device_id = p_device_id
-      and public.meeting_attendance.left_at is null
-    order by public.meeting_attendance.joined_at desc
+  select attendance.* into active_attendance
+    from public.meeting_attendance as attendance
+    where attendance.session_id = active_session.id
+      and attendance.device_id = p_device_id
+      and attendance.left_at is null
+    order by attendance.joined_at desc
     limit 1;
   if found then
-    update public.meeting_attendance
+    update public.meeting_attendance as attendance
       set display_name = clean_name, role = clean_role
-      where id = active_attendance.id
+      where attendance.id = active_attendance.id
       returning * into active_attendance;
   else
     insert into public.meeting_attendance (session_id, device_id, display_name, role)
@@ -124,6 +128,7 @@ security definer
 set search_path = pg_catalog, public
 set row_security = off
 as $$
+#variable_conflict use_column
 declare
   ended boolean := false;
 begin
@@ -131,9 +136,9 @@ begin
     raise exception 'A meeting session and registered device are required.' using errcode = '22023';
   end if;
   perform pg_advisory_xact_lock(hashtextextended('dtf-meeting-attendance', 0));
-  update public.meeting_attendance
+  update public.meeting_attendance as target_attendance
     set left_at = now()
-    where id = (
+    where target_attendance.id = (
       select attendance.id from public.meeting_attendance as attendance
       where attendance.session_id = p_session_id
         and attendance.device_id = p_device_id
@@ -141,10 +146,16 @@ begin
       order by attendance.joined_at desc
       limit 1
     );
-  if exists (select 1 from public.meeting_sessions where id = p_session_id and status = 'active')
-     and not exists (select 1 from public.meeting_attendance where meeting_attendance.session_id = p_session_id and left_at is null) then
-    update public.meeting_sessions set status = 'completed', ended_at = now()
-      where id = p_session_id and status = 'active';
+  if exists (
+       select 1 from public.meeting_sessions as sessions
+       where sessions.id = p_session_id and sessions.status = 'active'
+     )
+     and not exists (
+       select 1 from public.meeting_attendance as attendance
+       where attendance.session_id = p_session_id and attendance.left_at is null
+     ) then
+    update public.meeting_sessions as sessions set status = 'completed', ended_at = now()
+      where sessions.id = p_session_id and sessions.status = 'active';
     ended := found;
   end if;
   return query select p_session_id, ended;

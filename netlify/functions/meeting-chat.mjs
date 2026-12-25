@@ -91,14 +91,14 @@ async function handleMeetingChat(request) {
   if (device.is_banned_from_meet === true) return json({ error: 'This device is banned from meetings.' }, 403);
 
   let senderRole = 'umufamiliye';
-  let senderName = cleanString(device.name, 80) || 'Umufamiliye';
+  let senderName = cleanString(body.displayName, 80) || 'Visitor';
   if (body.role === 'umukomite') {
     let managerSession;
     try { managerSession = await manager(request, body); }
     catch { return json({ error: 'Umukomite sign-in could not be verified.' }, 503); }
     if (!managerSession) return json({ error: 'A valid Umukomite sign-in is required to send as a manager.' }, 401);
     senderRole = 'umukomite';
-    senderName = cleanString(managerSession.name, 80) || 'Umukomite';
+    senderName = cleanString(body.displayName, 80) || cleanString(managerSession.name, 80) || 'Visitor';
   } else if (!['umufamiliye', 'member', undefined].includes(body.role)) {
     return json({ error: 'Invalid meeting chat role.' }, 400);
   }

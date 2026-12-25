@@ -84,6 +84,9 @@ test('meeting attendance migration and client surfaces support live sessions, pu
   ]);
   assert.match(sql, /create table if not exists public\.meeting_sessions/i);
   assert.match(sql, /create table if not exists public\.meeting_attendance/i);
+  assert.equal((sql.match(/#variable_conflict use_column/g) || []).length, 2);
+  assert.match(sql, /attendance\.session_id = active_session\.id/i);
+  assert.match(sql, /target_attendance\.id = \(/i);
   assert.match(sql, /interval '24 hours'/i);
   assert.match(meeting, /ConnectionQualityChanged/);
   assert.match(meeting, /30_000/);

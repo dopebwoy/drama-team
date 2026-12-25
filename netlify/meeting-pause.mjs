@@ -20,8 +20,8 @@ export function normalizeMeetingPauseState(value) {
   };
 }
 
-export async function readMeetingPauseState() {
-  const cfg = config();
+export async function readMeetingPauseState(request) {
+  const cfg = config(request);
   const rows = await db(cfg, 'site_settings', `select=value&key=eq.${MEETING_PAUSE_KEY}&limit=1`);
   return normalizeMeetingPauseState(rows?.[0]?.value);
 }

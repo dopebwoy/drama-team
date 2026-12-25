@@ -1,4 +1,12 @@
 (() => {
+  // Match theme.js: only an explicit saved light choice may opt into light mode.
+  let initialTheme = 'dark';
+  try {
+    if (localStorage.getItem('dtf_theme') === 'light') initialTheme = 'light';
+  } catch { /* Keep dark mode when storage is unavailable. */ }
+  document.documentElement.dataset.dtfTheme = initialTheme;
+  document.documentElement.style.colorScheme = initialTheme;
+
   const loadingStyle = document.createElement('style');
   loadingStyle.textContent = '@keyframes dtf-button-spin{to{transform:rotate(360deg)}}.dtf-button-spinner{display:inline-block;width:16px;height:16px;flex:0 0 16px;box-sizing:border-box;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-3px;animation:dtf-button-spin .7s linear infinite}.dtf-button-loading-content{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:1em}button[aria-busy="true"]{cursor:wait}';
   (document.head || document.documentElement).append(loadingStyle);
@@ -199,6 +207,9 @@
   function hasValidCachedAccess() {
     const state = (readFreshCache() || readCachedAccess())?.state;
     return Boolean(state && state.blocked !== true && state.paused !== true && !(pageName === 'meeting.html' && state.bannedFromMeet === true));
+  }
+  function isLocalDevHost() {
+    return typeof location !== 'undefined' && ['localhost', '127.0.0.1', '::1', '[::1]'].includes(location.hostname);
   }
   async function guardFetch(url, options = {}) {
     const controller = new AbortController();
@@ -464,7 +475,9 @@
         if (error.blocked || error.paused || (pageName === 'meeting.html' && error.bannedFromMeet)) {
           const state = { blocked: error.blocked === true, paused: error.paused === true, bannedFromMeet: error.bannedFromMeet === true, whatsappUrl: null };
           lockPage(deniedMessage(state));
-        } else show(window.formatFriendlyError(error.error || `Site status check failed (${res.status}).`, res), 'warning');
+        } else if (!(isLocalDevHost() && hasValidCachedAccess())) {
+          show(window.formatFriendlyError(error.error || `Site status check failed (${res.status}).`, res), 'warning');
+        }
         return;
       }
       const state = await res.json();
@@ -475,7 +488,7 @@
       void startTrackedPageSession();
     } catch (error) {
       const aborted = error?.name === 'AbortError' || /signal is aborted|aborted without reason/i.test(error?.message || '');
-      if (aborted && hasValidCachedAccess()) return;
+      if ((aborted || isLocalDevHost()) && hasValidCachedAccess()) return;
       show(window.formatFriendlyError(error), 'warning');
     }
   }

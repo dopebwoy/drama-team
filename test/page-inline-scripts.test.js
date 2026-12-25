@@ -182,8 +182,10 @@ test('gallery group actions offer image upload and authorized whole-group rename
 test('guard timeout aborts are silent while cached access remains valid', async () => {
   const guard = await readFile(path.join(projectRoot, 'guard.js'), 'utf8');
   assert.match(guard, /function hasValidCachedAccess\(\)/);
+  assert.match(guard, /function isLocalDevHost\(\)/);
   assert.match(guard, /if \(controller\.signal\.aborted\)[\s\S]*?timeoutError\.name = 'AbortError'/);
-  assert.match(guard, /if \(aborted && hasValidCachedAccess\(\)\) return;/);
+  assert.match(guard, /if \(\(aborted \|\| isLocalDevHost\(\)\) && hasValidCachedAccess\(\)\) return;/);
+  assert.match(guard, /isLocalDevHost\(\) && hasValidCachedAccess\(\)/);
 });
 
 test('Latest upload cards prefer upload titles and only request lazy thumbnails', async () => {
